@@ -179,6 +179,28 @@ um dos caminhos da lista acima. Abra pelo Homebrew Launcher.
   patch é a diferença exata contra o commit fixado; nada em `generated/` foi
   editado à mão.
 
+## O que já foi conferido neste repositório
+
+Estas são provas de que as ferramentas publicadas reproduzem o build medido, e
+não promessas:
+
+- `tools/compila-3ds.py` recompilou `port/platform_3ds_stubs.cpp` e o objeto
+  saiu **byte a byte idêntico** ao do build que foi para o cartão (12.900 B,
+  SHA-1 `0da039a669f846e2`).
+- `tools/banco-hot-arm9.py 90`, usando só a lista de
+  `config/bancos-quentes.txt` e um perfil de console, gerou a tabela de
+  despacho **idêntica** à que entrou no `.3dsx` (3.778.746 B, SHA-1
+  `8f6b5836f019322f`, 61.364 linhas, 0 linha faltando, 0 sobrando).
+- `tools/monta-libs-arm11.py` compilou os 56 arquivos do núcleo para ARM11, 0
+  erro, e arquivou `libndscore-arm11.a` (56 membros, 2.196.056 B). O `.a` do
+  build de referência tem 2.204.954 B: mesma lista de membros, 0,4% de
+  diferença de bytes por estado de cabeçalho gerado e versão de compilador, ou
+  seja, não há promessa de binário idêntico entre máquinas.
+- `tools/compila-bancos-arm11.py 4` compilou as 33 unidades do banco ARM9
+  (61,6 MB de texto) em 1.092 s, 33 de 33 sem erro, e a fatia
+  `arm9_main_31.c.o` saiu **byte a byte idêntica** à do build de referência
+  (44.240 B, SHA-1 `3F0CC58970F4D7D4`).
+
 ## O que não está aqui
 
 - ROM, BIOS, firmware, save, `.nds`, `.cia`, `.3dsx`.
