@@ -300,7 +300,7 @@ ninguém estiver olhando, não para limitar a sessão de quem está jogando.
 
 ## 7. Custo em horas
 
-Método: data de modificação dos artefatos dentro de `_tmp\okamiden`, o que cobre tudo que foi produzido, e o relógio da sessão. Varredura de 11/12 20:06 nos 36.699 arquivos da pasta, sem a subpasta `toolchain`.
+Método: data de modificação dos artefatos dentro de `<projeto>`, o que cobre tudo que foi produzido, e o relógio da sessão. Varredura de 11/12 20:06 nos 36.699 arquivos da pasta, sem a subpasta `toolchain`.
 
 
 | bloco | tempo | como foi medido |
@@ -312,9 +312,9 @@ Método: data de modificação dos artefatos dentro de `_tmp\okamiden`, o que co
 | diagnóstico da travada de 0 quadros | 1 h 20 min, 22:47 a 00:07 | do retrato do escalonador até a prova no emulador |
 | banco ARM7 para ARM11, registrado e linkado | 2,4 min de compilação (146,4 s) mais cerca de 35 min de fiação e medidas | saída do `aot-arm11-7.py` e relógio das 23:12 às 23:47 |
 | entrada do jogo (11/12) | 1 h 42 min de janela, 09:01 a 10:44 | primeiro e último arquivo do bloco da manhã (96 arquivos) |
-| dias das duas telas (11/12) | 2 h 46 min de janela, 09:07 a 11:53, 201 arquivos escritos hoje | varredura de mtimes em `_tmp\okamiden`, sem `toolchain` |
+| dias das duas telas (11/12) | 2 h 46 min de janela, 09:07 a 11:53, 201 arquivos escritos hoje | varredura de mtimes em `<projeto>`, sem `toolchain` |
 | validação da entrada no Azahar | 12 min 15 s de execução somada | duas execuções medidas: 407,22 s com roteiro e 327,49 s sem |
-| sessão no aparelho e correções do laço (11/12) | 3 h 20 min de janela com artefato, 13:0x a 16:2x | varredura de mtimes em `_tmp\okamiden`: 6 arquivos na hora 13, 1 na 14 e 28 na 16 |
+| sessão no aparelho e correções do laço (11/12) | 3 h 20 min de janela com artefato, 13:0x a 16:2x | varredura de mtimes em `<projeto>`: 6 arquivos na hora 13, 1 na 14 e 28 na 16 |
 | execução medida no New 2DS XL | 12 min 59 s de execução (778,95 s), 3.967 quadros | linha `[fim]` do `saida.txt` colhido |
 | colheita e análise da sessão do aparelho | cerca de 40 min, das 15:49 às 16:30 | envio por FTP, conversão das telas, `colhe-save.py` e as edições deste relatório |
 | execução longa no Azahar, 12.000 quadros (11/12) | 58 min 05 s de execução (3.484,72 s), a 3,44 fps | resumo da `sonda\saida-avanco.txt` |
@@ -340,18 +340,18 @@ Os arquivos de 2026-12-09 (3.985 arquivos, todos com o mesmo horário) são a ex
 
 ```
 # bancos: inventário e compilação ARM11
-python _tmp\okamiden\compila-3ds.py <arquivo.c> <nome.o>
+python <projeto>\compila-3ds.py <arquivo.c> <nome.o>
 
 # host: rodar o jogo do PC lendo a ROM por página
 set NDS_CART_ROM_PAGED=1
 nds_runner.exe --serve --port 19842 ...
 
 # console: recompilar, linkar e empacotar
-python _tmp\okamiden\compila-3ds.py main-3ds.cpp main-3ds.cpp.o
-python _tmp\okamiden\compila-3ds.py platform_3ds_stubs.cpp port_platform_3ds_stubs.cpp.o
-python _tmp\okamiden\link-3ds.py
-python _tmp\okamiden\pacote-3ds.py
-python _tmp\okamiden\push-app.py
+python <projeto>\compila-3ds.py main-3ds.cpp main-3ds.cpp.o
+python <projeto>\compila-3ds.py platform_3ds_stubs.cpp port_platform_3ds_stubs.cpp.o
+python <projeto>\link-3ds.py
+python <projeto>\pacote-3ds.py
+python <projeto>\push-app.py
 
 # encurtar uma execucao de teste: quadros.txt no SD com 1 a 200000
 # (sem o arquivo, roda 1800 quadros; com 200000 o app nao para sozinho e
@@ -360,25 +360,25 @@ python _tmp\okamiden\push-app.py
 
 # roteiro de teclas automatico (opcional): teclas.txt no SD, uma linha por
 #  evento, "quadro mascara", com a mascara dos bits APERTADOS a partir dali
-python _tmp\okamiden\gerar-teclas.py 1800 recorte\teclas.txt
+python <projeto>\gerar-teclas.py 1800 recorte\teclas.txt
 
 # colher o log depois de rodar no aparelho
-python _tmp\okamiden\resume-3ds.py
+python <projeto>\resume-3ds.py
 
 # sessao do console: baixa pelo FTPD e diz se o jogo gravou
-python _tmp\okamiden\colhe-save.py
+python <projeto>\colhe-save.py
 
 # conferir cada numero do relatorio contra o log colhido do aparelho
-python _tmp\okamiden\confere-relatorio.py
+python <projeto>\confere-relatorio.py
 
 # conferir que todo trecho de log citado existe mesmo, palavra por palavra
-python _tmp\okamiden\confere-citacoes.py
+python <projeto>\confere-citacoes.py
 
 # conferir que cada numero de linha da tabela de prefixos do §17 aponta para o fonte
-python _tmp\okamiden\confere-marcadores.py
+python <projeto>\confere-marcadores.py
 ```
 
-**Um comando refaz o estado.** `python _tmp\okamiden\estado.py` re-deriva as cinco etapas só a partir dos artefatos, sem ler este texto, e imprime o que está fechado e o que falta. Saída de 11/12 17:08:
+**Um comando refaz o estado.** `python <projeto>\estado.py` re-deriva as cinco etapas só a partir dos artefatos, sem ler este texto, e imprime o que está fechado e o que falta. Saída de 11/12 17:08:
 
 ```
 == estado das cinco etapas ==
@@ -394,7 +394,7 @@ pacote: okamiden-3ds-hot-tela.cia 6409152 B sha1 05b2b629e06cca90
 
 As etapas 1, 2, 3 e 5 saem FECHADA hoje, com a sessao de 11/12 em `build\console\final\`; a 4 sai PARCIAL porque o jogo ainda nao gravou (o `save.bin` continua todo `0xFF`), e o unico numero que a etapa 3 ainda nao entrega e o tempo por fatia, que o contador de perfil nao mede no aparelho porque o build de entrega sai com ele desligado (secao 4.5). A etapa 5 nao fecha por existir o arquivo: ela so imprime FECHADA se `confere-relatorio.py` passar, e esse script exige que cada um dos 25 valores medidos apareca no texto no mesmo formato em que o aparelho escreveu, do numero de quadros ao SHA-1 do save. Desde 12/12 17:18 a etapa 5 tem uma segunda passada, e essa é a que dói: `confere-citacoes.py` recorta todo bloco de código do relatório cuja primeira linha começa com `[`, que é a forma de toda linha de log do runner, monta um índice das 56.917 linhas de log colhidas na árvore e cobra cada linha citada, byte a byte. Hoje são 50 linhas citadas e todas têm origem. Na primeira execução ele achou três citações sem origem neste texto, todas minhas, e as três saíram: uma linha `[estado] parado` que era paráfrase de um retrato do escalonador, um bloco de 120 quadros de 11/12 cujo log foi sobrescrito nas rodadas seguintes, e a mensagem de savestate que eu apresentava como log de execução quando ela é só uma string fixa no `io.cpp`. Isso não muda a conclusão de nenhuma seção; muda o que o texto pode chamar de medido. Desde 12/12 17h47 há uma terceira passada: `confere-marcadores.py` lê a tabela de prefixos do §17 e cobra, de cada número de linha ali, que `port3ds/main-3ds.cpp` naquele ponto escreva o prefixo entre aspas. Na primeira execução ele reprovou 28 das 32 referências, porque o arquivo cresceu a cada seção nova e a tabela continuou na numeração de 11/12; agora as 32 batem, e a próxima edição do `main-3ds.cpp` que deslocar a tabela faz o script reprovar com o número da linha.
 
-A etapa 4 não fecha com uma prova só. `avalia_etapa4()`, dentro de `estado.py`, exige as três juntas: o log com a linha em que o jogo marca o cartão como sujo, o arquivo do chip com 65.536 bytes e conteúdo diferente de `0xFF`, e a linha de releitura `CONFERE (0 bytes diferentes)`. `dirty=1` sozinho é PARCIAL, porque pode ser flush que falhou (`save.bin` de 65.536 bytes todo `0xFF`); arquivo com conteúdo e sem `dirty=1` também é PARCIAL, porque pode ser cópia do estado de fábrica. Quem duvida do conferente não precisa do console: `python _tmp\okamiden\testa-etapa4.py` roda sete casos com log e bytes sintéticos, do nada colhido até as três provas, e falha se algum veredito sair fora do esperado. Também não precisa acreditar nos hashes deste texto: `python _tmp\okamiden\confere-hashes.py` calcula o sha1 de cada artefato citado e acusa o que não tiver arquivo de origem. Hoje o relatório cita 71 hashes e nenhum ficou sem origem; os dois hashes de save de fábrica (`5e2b96c1…` de 8 KB e `472a55b0…` de 64 KB) são recalculados do zero pelo script, não copiados daqui.
+A etapa 4 não fecha com uma prova só. `avalia_etapa4()`, dentro de `estado.py`, exige as três juntas: o log com a linha em que o jogo marca o cartão como sujo, o arquivo do chip com 65.536 bytes e conteúdo diferente de `0xFF`, e a linha de releitura `CONFERE (0 bytes diferentes)`. `dirty=1` sozinho é PARCIAL, porque pode ser flush que falhou (`save.bin` de 65.536 bytes todo `0xFF`); arquivo com conteúdo e sem `dirty=1` também é PARCIAL, porque pode ser cópia do estado de fábrica. Quem duvida do conferente não precisa do console: `python <projeto>\testa-etapa4.py` roda sete casos com log e bytes sintéticos, do nada colhido até as três provas, e falha se algum veredito sair fora do esperado. Também não precisa acreditar nos hashes deste texto: `python <projeto>\confere-hashes.py` calcula o sha1 de cada artefato citado e acusa o que não tiver arquivo de origem. Hoje o relatório cita 71 hashes e nenhum ficou sem origem; os dois hashes de save de fábrica (`5e2b96c1…` de 8 KB e `472a55b0…` de 64 KB) são recalculados do zero pelo script, não copiados daqui.
 
 O bloco de saída acima é o de 11/12 17:08 e fica como está, porque é medição daquele dia. A saída de 12/12 17h52 é a de hoje, com a etapa 4 fechada, o pacote do build 4 no cartão e duas passadas novas dentro da etapa 5:
 
@@ -1040,7 +1040,7 @@ Esta secao registra o que foi jogado no runner do host e o que isso mede. A raza
 
 ### 20.1 Como foi jogado
 
-Driver `_tmp/okamiden/build/host/joga.py` falando com `nds_runner.exe --serve --port 19846` por linhas JSON: `keys` (mascara ativa em nivel baixo, `0x0FFF` e nenhuma tecla), `run_vblanks`, `framebuffer` com `engine` `A` ou `B`, `state_save` e `state_load`, `cart_save_info`, `cart_save` e `cart_save_flush`.
+Driver `<projeto>/build/host/joga.py` falando com `nds_runner.exe --serve --port 19846` por linhas JSON: `keys` (mascara ativa em nivel baixo, `0x0FFF` e nenhuma tecla), `run_vblanks`, `framebuffer` com `engine` `A` ou `B`, `state_save` e `state_load`, `cart_save_info`, `cart_save` e `cart_save_flush`.
 
 Medicao de ritmo: 2.300 quadros em 58,5 s, ou 39,3 fps no host, sem queda ao longo da sessao.
 
