@@ -1,0 +1,2 @@
+# nada de conversao de fim de linha: o patch tem de aplicar byte a byte
+* -text

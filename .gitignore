@@ -1,0 +1,23 @@
+# Material do usuario: nunca entra no repositorio.
+rom/
+!rom/.gitkeep
+bios/
+*.nds
+*.sav
+*.dsv
+*.cia
+*.3dsx
+*.elf
+*.smdh
+
+# Codigo recompilado da ROM e artefatos de build.
+generated/
+build/
+ndsrecomp/
+vendor/ndsrecomp/
+tools/makerom/
+port/port_dispatch_arm9_hot.cpp
+docs/pc-quente*.csv
+saida.txt
+__pycache__/
+*.pyc

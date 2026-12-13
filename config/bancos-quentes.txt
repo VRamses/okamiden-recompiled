@@ -1,0 +1,27 @@
+# Fatias do banco arm9_main que entram no build "hot".
+#
+# O banco inteiro (33 objetos: 32 fatias mais a tabela de despacho) soma 56,45 MB
+# de texto e nao cabe na regiao de aplicativo do 3DS: a imagem morre no bus_init
+# por falta de heap. A lista abaixo e a medicao que fechou: 16 fatias, 1.173
+# funcoes, 61.364 linhas de despacho, 31,70 MB de texto. Pelo proprio
+# banco-hot-arm9.py, essas funcoes recebem 77,20% das 7.227.260 amostras do
+# perfil colhido no console; o resto continua no interpretador.
+#
+# Uma linha por fatia, sem o sufixo do objeto. Para gerar com o proprio perfil:
+#   python tools/banco-hot-arm9.py 90
+arm9_main_03
+arm9_main_24
+arm9_main_12
+arm9_main_01
+arm9_main_23
+arm9_main_14
+arm9_main_31
+arm9_main_13
+arm9_main_22
+arm9_main_19
+arm9_main_07
+arm9_main_17
+arm9_main_04
+arm9_main_00
+arm9_main_02
+arm9_main_05

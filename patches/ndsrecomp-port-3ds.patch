@@ -1,0 +1,1604 @@
+# ndsrecomp: mudancas do port 3DS contra 1071ea7286af
+# Aplicar dentro do clone do framework:
+#   git checkout 1071ea7286af
+#   git apply --stat ndsrecomp-port-3ds.patch   (conferir)
+#   git apply ndsrecomp-port-3ds.patch
+diff --git a/recompiler/armv4t/runtime_arm.h b/recompiler/armv4t/runtime_arm.h
+index 2880efd..107e7c5 100644
+--- a/recompiler/armv4t/runtime_arm.h
++++ b/recompiler/armv4t/runtime_arm.h
+@@ -55,7 +55,14 @@ extern ArmCpuState g_cpu;
+ // below) at codegen-emitted tick sites via `g_nds_active == NDS_ARM9`.
+ // runner/src/state.h includes this header for the C++-side runtime
+ // rather than redeclaring the enum, so there is exactly one definition.
++#ifdef __cplusplus
++/* devkitARM compila com -fshort-enums: sem tipo de base o enum vira 1 byte
++   e sizeof(g_nds_active) != 4. No C++ fixamos int; o C do projeto nao usa
++   sizeof deste tipo. */
++typedef enum NdsCpu : int { NDS_ARM9 = 0, NDS_ARM7 = 1 } NdsCpu;
++#else
+ typedef enum NdsCpu { NDS_ARM9 = 0, NDS_ARM7 = 1 } NdsCpu;
++#endif
+ #ifdef NDS_STATIC_CPU
+ // A generated bank belongs permanently to one DS CPU. Per-source build
+ // specialization folds the hot ARM9/ARM7 timing ternaries at compile time;
+diff --git a/recompiler/support/sha1.cpp b/recompiler/support/sha1.cpp
+index 761ea13..f72aeea 100644
+--- a/recompiler/support/sha1.cpp
++++ b/recompiler/support/sha1.cpp
+@@ -82,4 +82,61 @@ Sha1Digest sha1(const void* data, std::size_t len) {
+     return out;
+ }
+ 
++Sha1Stream::Sha1Stream() : block_len_(0), total_len_(0) {
++    h_[0] = 0x67452301u;
++    h_[1] = 0xEFCDAB89u;
++    h_[2] = 0x98BADCFEu;
++    h_[3] = 0x10325476u;
++    h_[4] = 0xC3D2E1F0u;
++    std::memset(block_, 0, sizeof(block_));
++}
++
++void Sha1Stream::update(const void* data, std::size_t len) {
++    const uint8_t* p = static_cast<const uint8_t*>(data);
++    total_len_ += static_cast<uint64_t>(len);
++    if (block_len_) {
++        const std::size_t take =
++            (len < 64u - block_len_) ? len : 64u - block_len_;
++        std::memcpy(block_ + block_len_, p, take);
++        block_len_ += take;
++        p += take;
++        len -= take;
++        if (block_len_ < 64u) return;
++        process_block(h_, block_);
++        block_len_ = 0;
++    }
++    while (len >= 64u) {
++        process_block(h_, p);
++        p += 64;
++        len -= 64;
++    }
++    if (len) {
++        std::memcpy(block_, p, len);
++        block_len_ = len;
++    }
++}
++
++Sha1Digest Sha1Stream::final() {
++    const uint64_t bit_len = total_len_ * 8u;
++    uint8_t tail[128] = {0};
++    std::memcpy(tail, block_, block_len_);
++    tail[block_len_] = 0x80;
++    const std::size_t pad_len = (block_len_ < 56u) ? 64u : 128u;
++    for (int i = 0; i < 8; ++i) {
++        tail[pad_len - 1 - i] =
++            static_cast<uint8_t>((bit_len >> (i * 8)) & 0xFF);
++    }
++    process_block(h_, tail);
++    if (pad_len == 128) process_block(h_, tail + 64);
++
++    Sha1Digest out{};
++    for (int i = 0; i < 5; ++i) {
++        out.bytes[i * 4 + 0] = static_cast<uint8_t>((h_[i] >> 24) & 0xFF);
++        out.bytes[i * 4 + 1] = static_cast<uint8_t>((h_[i] >> 16) & 0xFF);
++        out.bytes[i * 4 + 2] = static_cast<uint8_t>((h_[i] >>  8) & 0xFF);
++        out.bytes[i * 4 + 3] = static_cast<uint8_t>((h_[i]      ) & 0xFF);
++    }
++    return out;
++}
++
+ }  // namespace gba
+diff --git a/recompiler/support/sha1.h b/recompiler/support/sha1.h
+index f7f16f7..8242238 100644
+--- a/recompiler/support/sha1.h
++++ b/recompiler/support/sha1.h
+@@ -21,4 +21,21 @@ struct Sha1Digest {
+ // Hash a byte buffer.
+ Sha1Digest sha1(const void* data, std::size_t len);
+ 
++// Incremental form, for callers that cannot hold the whole input in memory
++// (the console cartridge path streams a 128 MiB image through a page cache).
++// Same construction as sha1(): final() returns exactly the digest sha1() would
++// return for the concatenation of every update() buffer.
++class Sha1Stream {
++  public:
++    Sha1Stream();
++    void update(const void* data, std::size_t len);
++    Sha1Digest final();
++
++  private:
++    uint32_t h_[5];
++    uint8_t block_[64];
++    std::size_t block_len_;
++    uint64_t total_len_;
++};
++
+ }  // namespace gba
+diff --git a/runner/CMakeLists.txt b/runner/CMakeLists.txt
+index 82798f1..a2b7a6d 100644
+--- a/runner/CMakeLists.txt
++++ b/runner/CMakeLists.txt
+@@ -125,6 +125,9 @@ endif()
+ set(NDS_SDL_BACKEND "SDL3" CACHE STRING
+     "Host presentation backend: SDL3, SDL2, or NONE")
+ set_property(CACHE NDS_SDL_BACKEND PROPERTY STRINGS SDL3 SDL2 NONE)
++set(NDS_BANK_OPT "-O2" CACHE STRING
++    "Optimization flag for generated game banks (the hot path). -O2 is the shipping level; -O1 is for hosts too short of RAM to compile 8 MB bodies at -O2 in parallel (measured: -O2 needs ~2.5 GB per 8 MB body, -O1 ~0.6 GB).")
++set_property(CACHE NDS_BANK_OPT PROPERTY STRINGS -O2 -O1 -O0)
+ option(NDS_ENABLE_PCAP_BACKEND
+     "Build the vendored melonDS Net_PCap backend (dynamically loads Npcap/WinPcap at runtime; off by default per docs/adr-melonds-wifi-vendoring.md §2)"
+     OFF)
+@@ -492,11 +495,11 @@ if(SM64DS_BANK_SOURCES AND NOT MSVC)
+     # sound engine); boot correctness is gate-proven (G1/G2/G3), so compile
+     # them optimized. -g0 keeps the large generated TUs cheap to link.
+     set_source_files_properties(${SM64DS_BANK_SOURCES}
+-        PROPERTIES COMPILE_OPTIONS "-w;-O2;-g0")
++        PROPERTIES COMPILE_OPTIONS "-w;${NDS_BANK_OPT};-g0")
+ endif()
+ if(TITLE_BANK_SOURCES AND NOT MSVC)
+     set_source_files_properties(${TITLE_BANK_SOURCES}
+-        PROPERTIES COMPILE_OPTIONS "-w;-O2;-g0")
++        PROPERTIES COMPILE_OPTIONS "-w;${NDS_BANK_OPT};-g0")
+ endif()
+ 
+ # Every immutable bank is CPU-specific even though both use one runtime ABI.
+diff --git a/runner/src/battery_save.cpp b/runner/src/battery_save.cpp
+index a11c79d..912f633 100644
+--- a/runner/src/battery_save.cpp
++++ b/runner/src/battery_save.cpp
+@@ -1,16 +1,20 @@
+ #include "battery_save.h"
++#include "io.h"
+ #include <recomp_persistence/atomic_file.h>
+ 
+ #include <cerrno>
++#include <cstdio>
+ #include <cstring>
+ #include <filesystem>
+ #include <fstream>
++#include <string>
+ 
+-#if defined(_WIN32)
+-#ifndef NOMINMAX
+-#define NOMINMAX
++#if !defined(_WIN32)
++#include <unistd.h>
+ #endif
+-#include <windows.h>
++
++#if defined(__3DS__)
++#include <3ds.h>
+ #endif
+ 
+ namespace {
+@@ -19,6 +23,306 @@ void set_error(std::string* error, const std::string& message) {
+     if (error) *error = message;
+ }
+ 
++// "step errno=N (text)": the atomic store in recomp-persistence-core answers
++// only true/false, and on a FAT SD card the reason can be any step (create the
++// temporary, write, fsync, rename). Republishing here step by step keeps the
++// step name and its errno, which is the only way to tell them apart in the log.
++std::string failed_step(const char* step, int error) {
++    std::string text = step;
++    text += " errno=";
++    text += std::to_string(error);
++    if (error != 0) {
++        text += " (";
++        text += std::strerror(error);
++        text += ")";
++    }
++    return text;
++}
++
++struct Attempt {
++    std::string notes;  // non-fatal complaints, in order
++    std::string fatal;  // first step that stopped this route
++};
++
++#if defined(__3DS__)
++// No cartao SD deste aparelho o rename do POSIX falha com errno=2 (ENOENT) mesmo
++// com o temporario no lugar, entao a publicacao atomica caia sempre no caminho
++// "escreve por cima", que nao e atomico. O rename de verdade do sistema e o da
++// service fs, chamado aqui direto. O handle do arquivo SDMC e aberto uma vez e
++// fica aberto, porque abrir e fechar por publicacao custaria duas chamadas de
++// servico em cada uma das centenas de publicacoes de uma sessao.
++FS_Archive sdmc_archive() {
++    static FS_Archive archive = 0;
++    static bool tried = false;
++    if (!tried) {
++        tried = true;
++        if (R_FAILED(FSUSER_OpenArchive(&archive, ARCHIVE_SDMC,
++                                       fsMakePath(PATH_EMPTY, "")))) {
++            archive = 0;
++        }
++    }
++    return archive;
++}
++
++// Result codes do servico FS que decidem o caminho (3dbrew, FS:RenameFile e a
++// tabela de codigos de erro): 0xC8804478 e origem inexistente, 0xC82044BE e
++// destino ocupado e 0xE0E046BE e caminho invalido. O ultimo foi medido no
++// aparelho em 12/12 as 18h15min38s, no salto dest->velho do build 4, e por isso
++// as duas formas de caminho abaixo existem.
++constexpr Result kFsOrigemAusente = 0xC8804478;
++
++std::string rc_em_hex(Result rc) {
++    char texto[24];
++    std::snprintf(texto, sizeof(texto), "rc=0x%08lX",
++                  static_cast<unsigned long>(rc));
++    return texto;
++}
++
++// O servico fs quer o caminho do arquivo dentro do archive. O build 4 passava o
++// caminho sem a barra inicial, porque tirava "sdmc:/" inteiro, e o servico
++// recusou com 0xE0E046BE (caminho invalido). Agora as duas formas sao tentadas,
++// a que passa fica registrada no log e a primeira forma continua sendo a da
++// documentacao, para o caminho feliz nao depender de tentativa e erro.
++std::string caminho_no_archive(const std::string& path) {
++    const char* texto = path.c_str();
++    if (std::strncmp(texto, "sdmc:", 5) == 0) return std::string(texto + 5);
++    return path;
++}
++
++std::string caminho_sem_barra(const std::string& path) {
++    std::string dentro = caminho_no_archive(path);
++    if (!dentro.empty() && dentro[0] == '/') dentro.erase(0, 1);
++    return dentro;
++}
++
++Result rename_uma_forma(const std::string& from, const std::string& to) {
++    const FS_Archive archive = sdmc_archive();
++    if (archive == 0) return -1;
++    return FSUSER_RenameFile(archive, fsMakePath(PATH_ASCII, from.c_str()), archive,
++                             fsMakePath(PATH_ASCII, to.c_str()));
++}
++
++// Devolve o Result da forma com barra quando as duas falham, porque e a forma
++// que a documentacao do servico descreve; `forma` diz qual delas passou.
++Result rename_fs_result(const std::string& from, const std::string& to,
++                        std::string* forma = nullptr) {
++    const Result com_barra =
++        rename_uma_forma(caminho_no_archive(from), caminho_no_archive(to));
++    if (R_SUCCEEDED(com_barra)) {
++        if (forma) *forma = "com barra";
++        return com_barra;
++    }
++    const Result sem_barra =
++        rename_uma_forma(caminho_sem_barra(from), caminho_sem_barra(to));
++    if (R_SUCCEEDED(sem_barra)) {
++        if (forma) *forma = "sem barra";
++        return sem_barra;
++    }
++    if (forma) *forma = "nenhuma";
++    return com_barra;
++}
++
++bool apaga_via_fs(const std::string& path) {
++    const FS_Archive archive = sdmc_archive();
++    if (archive == 0) return false;
++    const std::string com_barra = caminho_no_archive(path);
++    if (R_SUCCEEDED(
++            FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, com_barra.c_str())))) {
++        return true;
++    }
++    const std::string sem_barra = caminho_sem_barra(path);
++    return R_SUCCEEDED(
++        FSUSER_DeleteFile(archive, fsMakePath(PATH_ASCII, sem_barra.c_str())));
++}
++
++bool existe_no_cartao(const std::string& path) {
++    std::FILE* teste = std::fopen(path.c_str(), "rb");
++    if (!teste) return false;
++    std::fclose(teste);
++    return true;
++}
++
++// Se a troca em tres saltos falhar, uma vez por sessao: o servico fs renomeia
++// neste cartao? O teste usa arquivos de sonda na mesma pasta, nunca o chip, para
++// nao arriscar o save. Sem essa resposta, "caminho errado" e "cartao que nao
++// renomeia" deixam o mesmo sintoma no log.
++void sonda_rename_fs(const std::string& path) {
++    static bool ja_rodou = false;
++    if (ja_rodou) return;
++    ja_rodou = true;
++    const std::string pasta = std::filesystem::path(path).parent_path().string();
++    if (pasta.empty()) return;
++    const std::string origem = pasta + "/sonda-a.bin";
++    const std::string destino = pasta + "/sonda-b.bin";
++    std::FILE* sonda = std::fopen(origem.c_str(), "wb");
++    if (!sonda) {
++        std::fprintf(nds_log_stream(),
++                     "[save] sonda: nao deu para criar sonda-a.bin\n");
++        return;
++    }
++    std::fwrite("sonda", 1, 5, sonda);
++    std::fclose(sonda);
++    std::string forma;
++    const Result rc = rename_fs_result(origem, destino, &forma);
++    std::fprintf(nds_log_stream(), "[save] sonda: rename(a->b) forma=%s %s\n",
++                 forma.c_str(), rc_em_hex(rc).c_str());
++    const std::string sobrou = R_SUCCEEDED(rc) ? destino : origem;
++    if (!apaga_via_fs(sobrou)) std::remove(sobrou.c_str());
++}
++
++// Publicacao pelo servico FS em tres saltos. Nao da para pedir direto
++// "temporario por cima do destino": o rename do servico recusa destino que ja
++// existe (0xC82044BE, 3dbrew FS:RenameFile), e o destino existe sempre, porque a
++// publicacao anterior o criou. Entao: destino -> ".velho", temporario ->
++// destino, e so entao o ".velho" e apagado. Se o segundo salto falhar, o
++// ".velho" volta ao nome de destino: em nenhum ponto o save fica sem um arquivo
++// completo com o nome bom.
++bool publica_trocando_fs(const std::string& temporary, const std::string& path,
++                         Attempt* attempt) {
++    const std::string velho = path + ".velho";
++    apaga_via_fs(velho);  // sobra de uma publicacao interrompida antes desta
++    std::string forma_guardou;
++    const Result guardou = rename_fs_result(path, velho, &forma_guardou);
++    if (R_FAILED(guardou) && guardou != kFsOrigemAusente) {
++        attempt->notes += " rename(dest->velho " + rc_em_hex(guardou) + ")";
++        sonda_rename_fs(path);
++        return false;
++    }
++    std::string forma_publicou;
++    const Result publicou = rename_fs_result(temporary, path, &forma_publicou);
++    if (R_SUCCEEDED(publicou)) {
++        apaga_via_fs(velho);
++        attempt->notes += " fs(" + forma_guardou + "/" + forma_publicou + ")";
++        return true;
++    }
++    attempt->notes += " rename(temp->dest " + rc_em_hex(publicou) + ")";
++    if (R_SUCCEEDED(guardou)) rename_fs_result(velho, path);
++    return false;
++}
++
++// Uma vez por sessao e por caminho: se sobrou ".velho" de uma publicacao
++// interrompida e o nome de destino nao existe mais, o save bom e o do ".velho".
++void recupera_backup_fs(const std::string& path) {
++    static std::string ja_conferido;
++    if (ja_conferido == path) return;
++    ja_conferido = path;
++    const std::string velho = path + ".velho";
++    if (existe_no_cartao(path) || !existe_no_cartao(velho)) return;
++    if (R_SUCCEEDED(rename_fs_result(velho, path))) {
++        std::fprintf(nds_log_stream(),
++                     "[save] publicacao interrompida: o .velho voltou ao lugar\n");
++    }
++}
++
++// Quantos bytes o temporario tem neste instante: errno=2 com o arquivo no lugar e
++// um defeito da devoptab, sem ele e outro defeito, e o log precisa distinguir.
++std::string tamanho_do_temporario(const std::string& temporary) {
++    std::FILE* check = std::fopen(temporary.c_str(), "rb");
++    if (!check) return "temp ausente";
++    std::fseek(check, 0, SEEK_END);
++    const long size_on_disk = std::ftell(check);
++    std::fclose(check);
++    return "temp com " + std::to_string(size_on_disk) + " bytes";
++}
++#endif
++
++// Atomic by hand: temporary + flush + fsync + close + rename.
++bool publish_staged(const std::string& path, const uint8_t* data, size_t size,
++                    Attempt* attempt) {
++    const std::string temporary = path + ".pub";
++    std::FILE* stream = std::fopen(temporary.c_str(), "wb");
++    if (!stream) {
++        attempt->fatal = failed_step("fopen(temp)", errno);
++        return false;
++    }
++    if (std::fwrite(data, 1, size, stream) != size) {
++        const int error = errno;
++        std::fclose(stream);
++        std::remove(temporary.c_str());
++        attempt->fatal = failed_step("fwrite", error);
++        return false;
++    }
++    if (std::fflush(stream) != 0) {
++        const int error = errno;
++        std::fclose(stream);
++        std::remove(temporary.c_str());
++        attempt->fatal = failed_step("fflush", error);
++        return false;
++    }
++#if !defined(_WIN32)
++    // The SD device may simply not implement fsync. That is not a reason to
++    // lose the save, so it is recorded and the publication goes on: the rename
++    // is what protects the final name.
++    errno = 0;
++    if (fsync(fileno(stream)) != 0) {
++        const int error = errno;
++        attempt->notes += " ";
++        attempt->notes += failed_step("fsync", error);
++    }
++#endif
++    if (std::fclose(stream) != 0) {
++        const int error = errno;
++        std::remove(temporary.c_str());
++        attempt->fatal = failed_step("fclose", error);
++        return false;
++    }
++    if (std::rename(temporary.c_str(), path.c_str()) != 0) {
++        const int posix_error = errno;
++#if defined(__3DS__)
++        // Segunda tentativa, agora pelo rename da service fs, em tres saltos. Se
++        // funcionar, a publicacao continua atomica e o log guarda por que o POSIX
++        // nao serviu.
++        attempt->notes += " ";
++        attempt->notes += failed_step("rename(posix)", posix_error);
++        attempt->notes += " [";
++        attempt->notes += tamanho_do_temporario(temporary);
++        attempt->notes += "]";
++        if (publica_trocando_fs(temporary, path, attempt)) return true;
++#endif
++        std::remove(temporary.c_str());
++        attempt->fatal = failed_step("rename", posix_error);
++        return false;
++    }
++    return true;
++}
++
++// Last resort: overwrite the target in place. Not atomic (a crash mid-write
++// leaves a half file), so it only runs when the staged route failed.
++bool publish_in_place(const std::string& path, const uint8_t* data, size_t size,
++                      Attempt* attempt) {
++    std::FILE* stream = std::fopen(path.c_str(), "wb");
++    if (!stream) {
++        attempt->fatal = failed_step("fopen(target)", errno);
++        return false;
++    }
++    if (std::fwrite(data, 1, size, stream) != size) {
++        const int error = errno;
++        std::fclose(stream);
++        attempt->fatal = failed_step("fwrite(target)", error);
++        return false;
++    }
++    if (std::fflush(stream) != 0) {
++        const int error = errno;
++        std::fclose(stream);
++        attempt->fatal = failed_step("fflush(target)", error);
++        return false;
++    }
++    if (std::fclose(stream) != 0) {
++        attempt->fatal = failed_step("fclose(target)", errno);
++        return false;
++    }
++    return true;
++}
++
++// One line per change of outcome, never per call: a session publishes the whole
++// chip hundreds of times and the log cannot grow a diagnostic per publish.
++void report_change(const std::string& trace) {
++    static std::string last;
++    if (trace == last) return;
++    last = trace;
++    std::fprintf(nds_log_stream(), "[save] publish route: %s\n", trace.c_str());
++}
++
+ }  // namespace
+ 
+ NdsBatterySaveLoadResult nds_battery_save_load_exact(
+@@ -29,6 +333,11 @@ NdsBatterySaveLoadResult nds_battery_save_load_exact(
+         return NdsBatterySaveLoadResult::Error;
+     }
+ 
++#if defined(__3DS__)
++    // Antes de ler: se a sessao anterior morreu entre os dois saltos da
++    // publicacao, o arquivo completo esta no ".velho" e o nome bom nao existe.
++    recupera_backup_fs(path);
++#endif
+     std::error_code ec;
+     const std::filesystem::path save_path(path);
+     if (!std::filesystem::exists(save_path, ec)) {
+@@ -80,9 +389,34 @@ bool nds_battery_save_write_atomic(
+         }
+     }
+ 
+-    if (!recomp_atomic_file_store(path.c_str(), data, size)) {
+-        set_error(error, "cannot atomically publish battery save");
+-        return false;
++    if (recomp_atomic_file_store(path.c_str(), data, size)) {
++        report_change("shared atomic store: ok");
++        return true;
+     }
+-    return true;
++
++    std::string trace = "shared atomic store: failed";
++    Attempt staged;
++    if (publish_staged(path, data, size, &staged)) {
++        trace += "; staged: ok (";
++        trace += staged.notes.empty() ? "fsync ok" : staged.notes.substr(1);
++        trace += ")";
++        report_change(trace);
++        return true;
++    }
++    trace += "; staged: ";
++    trace += staged.fatal;
++    trace += staged.notes;
++
++    Attempt in_place;
++    if (publish_in_place(path, data, size, &in_place)) {
++        trace += "; in place: ok";
++        report_change(trace);
++        return true;
++    }
++    trace += "; in place: ";
++    trace += in_place.fatal;
++    report_change(trace);
++
++    set_error(error, trace);
++    return false;
+ }
+diff --git a/runner/src/bus.cpp b/runner/src/bus.cpp
+index 6abc0eb..57b0035 100644
+--- a/runner/src/bus.cpp
++++ b/runner/src/bus.cpp
+@@ -1,4 +1,4 @@
+-﻿// bus.cpp â€” DS memory bus (first bring-up slice: ARM9-centric).
++// bus.cpp â€” DS memory bus (first bring-up slice: ARM9-centric).
+ //
+ // Implements bus_read/write_{u8,u16,u32} (the C ABI the recompiled banks
+ // call) over the DS memory map. Per-CPU views branch on g_nds_active.
+diff --git a/runner/src/direct_boot.cpp b/runner/src/direct_boot.cpp
+index 7a53e4a..b54500f 100644
+--- a/runner/src/direct_boot.cpp
++++ b/runner/src/direct_boot.cpp
+@@ -26,6 +26,9 @@ constexpr uint32_t kOffSecureAreaCrc = 0x6C;
+ constexpr uint32_t kOffNintendoLogo = 0xC0;
+ constexpr uint32_t kOffHeaderCrc = 0x15E;
+ constexpr uint32_t kNintendoLogoSize = 156;
++// Cartridge bytes are streamed in this granule when the source is paged, so a
++// target with no resident image boots without allocating one.
++constexpr uint32_t kRomChunkSize = 0x10000;
+ 
+ // Firmware header offsets (melonDS FirmwareHeader field order: the GUI/wifi
+ // code checksum is the THIRD u16 of the header, not near the user-settings
+@@ -119,20 +122,34 @@ constexpr Cp15Setting kCp15Settings[] = {
+ 
+ bool nds_direct_boot(NdsDirectBootMachine& machine,
+                      const NdsDirectBootInputs& inputs, std::string* error) {
+-    if (!inputs.rom || inputs.rom_size < 0x200)
++    if ((!inputs.rom && !inputs.rom_read) || inputs.rom_size < 0x200)
+         return fail(error, "cartridge image is missing or truncated");
+     if (!inputs.firmware || inputs.firmware_size < 0x200)
+         return fail(error, "firmware image is missing or truncated");
+ 
+     const uint8_t* rom = inputs.rom;
+-    const uint32_t arm9_rom_offset = load32(rom + kOffArm9RomOffset);
+-    const uint32_t arm9_entry = load32(rom + kOffArm9Entry);
+-    const uint32_t arm9_ram = load32(rom + kOffArm9RamAddress);
+-    const uint32_t arm9_size = load32(rom + kOffArm9Size);
+-    const uint32_t arm7_rom_offset = load32(rom + kOffArm7RomOffset);
+-    const uint32_t arm7_entry = load32(rom + kOffArm7Entry);
+-    const uint32_t arm7_ram = load32(rom + kOffArm7RamAddress);
+-    const uint32_t arm7_size = load32(rom + kOffArm7Size);
++    auto read_rom = [&](uint64_t offset, uint8_t* destination,
++                        uint32_t length) -> bool {
++        if (rom) {
++            if (offset + length > inputs.rom_size) return false;
++            std::memcpy(destination, rom + offset, length);
++            return true;
++        }
++        return inputs.rom_read(inputs.rom_read_context, offset, destination,
++                               length);
++    };
++
++    uint8_t header[kHeaderMirrorSize] = {};
++    if (!read_rom(0, header, kHeaderMirrorSize))
++        return fail(error, "cartridge header could not be read");
++    const uint32_t arm9_rom_offset = load32(header + kOffArm9RomOffset);
++    const uint32_t arm9_entry = load32(header + kOffArm9Entry);
++    const uint32_t arm9_ram = load32(header + kOffArm9RamAddress);
++    const uint32_t arm9_size = load32(header + kOffArm9Size);
++    const uint32_t arm7_rom_offset = load32(header + kOffArm7RomOffset);
++    const uint32_t arm7_entry = load32(header + kOffArm7Entry);
++    const uint32_t arm7_ram = load32(header + kOffArm7RamAddress);
++    const uint32_t arm7_size = load32(header + kOffArm7Size);
+ 
+     // Bounds-check both binaries before writing anything: a half-copied machine
+     // is far harder to diagnose than a refusal.
+@@ -146,16 +163,16 @@ bool nds_direct_boot(NdsDirectBootMachine& machine,
+     machine.set_wramcnt(3);
+ 
+     if (!inputs.arm9_bios_is_native) {
+-        machine.copy_logo_into_arm9_bios(rom + kOffNintendoLogo,
++        machine.copy_logo_into_arm9_bios(header + kOffNintendoLogo,
+                                          kNintendoLogoSize);
+     }
+ 
+     // Header mirror the BIOS/firmware normally leaves in main RAM.
+     for (uint32_t i = 0; i < kHeaderMirrorSize; i += 4)
+-        machine.write32(0, 0x027FFE00 + i, load32(rom + i));
++        machine.write32(0, 0x027FFE00 + i, load32(header + i));
+ 
+-    const uint16_t header_crc = load16(rom + kOffHeaderCrc);
+-    const uint16_t secure_crc = load16(rom + kOffSecureAreaCrc);
++    const uint16_t header_crc = load16(header + kOffHeaderCrc);
++    const uint16_t secure_crc = load16(header + kOffSecureAreaCrc);
+     // Chip ID exactly as the live card protocol reports it -- NitroSDK boot
+     // code re-reads the chip ID and compares it against this mirror to
+     // detect cartridge removal, so a fixed constant here sends the game
+@@ -189,10 +206,28 @@ bool nds_direct_boot(NdsDirectBootMachine& machine,
+             arm9_start += 4;
+         }
+     }
+-    for (uint32_t i = arm9_start; i < arm9_size; i += 4)
+-        machine.write32(0, arm9_ram + i, load32(rom + arm9_rom_offset + i));
+-    for (uint32_t i = 0; i < arm7_size; i += 4)
+-        machine.write32(1, arm7_ram + i, load32(rom + arm7_rom_offset + i));
++    // Streamed in granules so a paged cartridge source never needs a resident
++    // image; the buffer is static because a console main thread runs on a
++    // small stack.
++    static uint8_t chunk[kRomChunkSize];
++    for (uint32_t i = arm9_start; i < arm9_size;) {
++        const uint32_t left = arm9_size - i;
++        const uint32_t take = left < kRomChunkSize ? left : kRomChunkSize;
++        if (!read_rom(uint64_t{arm9_rom_offset} + i, chunk, take))
++            return fail(error, "cartridge ARM9 binary could not be read");
++        for (uint32_t j = 0; j < take; j += 4)
++            machine.write32(0, arm9_ram + i + j, load32(chunk + j));
++        i += take;
++    }
++    for (uint32_t i = 0; i < arm7_size;) {
++        const uint32_t left = arm7_size - i;
++        const uint32_t take = left < kRomChunkSize ? left : kRomChunkSize;
++        if (!read_rom(uint64_t{arm7_rom_offset} + i, chunk, take))
++            return fail(error, "cartridge ARM7 binary could not be read");
++        for (uint32_t j = 0; j < take; j += 4)
++            machine.write32(1, arm7_ram + i + j, load32(chunk + j));
++        i += take;
++    }
+ 
+     machine.set_arm7_bios_prot(0x1204);
+ 
+diff --git a/runner/src/direct_boot.h b/runner/src/direct_boot.h
+index 3728568..20b96dc 100644
+--- a/runner/src/direct_boot.h
++++ b/runner/src/direct_boot.h
+@@ -43,6 +43,13 @@ struct NdsDirectBootMachine {
+ struct NdsDirectBootInputs {
+     const uint8_t* rom = nullptr;
+     uint32_t rom_size = 0;
++    // Paged cartridge source. A target that streams the image instead of
++    // holding it resident sets this and may leave `rom` null; `rom_size` is
++    // still required because every bounds check is against it. The callback
++    // reads exactly `length` bytes or returns false.
++    bool (*rom_read)(void* context, uint64_t offset, uint8_t* destination,
++                     uint32_t length) = nullptr;
++    void* rom_read_context = nullptr;
+     // Decrypted secure area, 0x800 bytes, or null when the cartridge has none.
+     // Our ROM image stores it RE-encrypted (io.cpp card_reencrypt_secure_area_
+     // if_needed), so the caller supplies the plaintext rather than this module
+diff --git a/runner/src/gpu2d.cpp b/runner/src/gpu2d.cpp
+index d33bc7d..65fc350 100644
+--- a/runner/src/gpu2d.cpp
++++ b/runner/src/gpu2d.cpp
+@@ -387,7 +387,7 @@ uint32_t blend(uint32_t a, uint32_t b, uint32_t eva, uint32_t evb) {
+     uint32_t r = (((a & 0x3Fu) * eva) + ((b & 0x3Fu) * evb) + 8) >> 4;
+     uint32_t g = ((((a >> 8) & 0x3Fu) * eva) + (((b >> 8) & 0x3Fu) * evb) + 8) >> 4;
+     uint32_t bl = ((((a >> 16) & 0x3Fu) * eva) + (((b >> 16) & 0x3Fu) * evb) + 8) >> 4;
+-    return std::min(r,63u) | (std::min(g,63u)<<8) | (std::min(bl,63u)<<16);
++    return std::min<uint32_t>(r,63u) | (std::min<uint32_t>(g,63u)<<8) | (std::min<uint32_t>(bl,63u)<<16);
+ }
+ // The 3D layer blends with 5-bit precision using the pixel's own alpha
+ // (melonDS ColorBlend5): eva = alpha+1 in 1..32, evb = 32-eva.
+@@ -398,7 +398,7 @@ uint32_t blend5(uint32_t a, uint32_t b, uint32_t alpha) {
+     uint32_t r = (((a & 0x3Fu) * eva) + ((b & 0x3Fu) * evb) + 16u) >> 5;
+     uint32_t g = ((((a >> 8) & 0x3Fu) * eva) + (((b >> 8) & 0x3Fu) * evb) + 16u) >> 5;
+     uint32_t bl = ((((a >> 16) & 0x3Fu) * eva) + (((b >> 16) & 0x3Fu) * evb) + 16u) >> 5;
+-    return std::min(r,63u) | (std::min(g,63u)<<8) | (std::min(bl,63u)<<16);
++    return std::min<uint32_t>(r,63u) | (std::min<uint32_t>(g,63u)<<8) | (std::min<uint32_t>(bl,63u)<<16);
+ }
+ 
+ uint32_t brighten(uint32_t c, uint32_t f, uint32_t bias = 8u) {
+@@ -407,7 +407,7 @@ uint32_t brighten(uint32_t c, uint32_t f, uint32_t bias = 8u) {
+     const uint32_t b0 = (c>>16)&0x3Fu;
+     const uint32_t g = g0 + ((((63u-g0)*f)+bias)>>4);
+     const uint32_t b = b0 + ((((63u-b0)*f)+bias)>>4);
+-    return std::min(r,63u)|(std::min(g,63u)<<8)|(std::min(b,63u)<<16);
++    return std::min<uint32_t>(r,63u)|(std::min<uint32_t>(g,63u)<<8)|(std::min<uint32_t>(b,63u)<<16);
+ }
+ uint32_t darken(uint32_t c, uint32_t f, uint32_t bias = 7u) {
+     const uint32_t r0=c&0x3Fu,g0=(c>>8)&0x3Fu,b0=(c>>16)&0x3Fu;
+@@ -2638,7 +2638,7 @@ bool gpu2d_savestate_import(const NdsGpu2dSaveState& in,
+     g_direct_current_frame = {};
+     g_direct_present_frame = {};
+     g_direct_object_write = 0;
+-    g_direct_force_cpu_frames = std::max(g_direct_force_cpu_frames, 1u);
++    g_direct_force_cpu_frames = std::max<uint32_t>(g_direct_force_cpu_frames, 1u);
+     g_hd_frame_valid = false;
+     g_hd_frame = {};
+     for (auto& frame : g_adaptive_frame) frame.fill(0u);
+diff --git a/runner/src/headroom.cpp b/runner/src/headroom.cpp
+index 9def5d1..26d0a14 100644
+--- a/runner/src/headroom.cpp
++++ b/runner/src/headroom.cpp
+@@ -37,7 +37,12 @@ struct Record {
+     NdsNativeCounters native[2]{};
+     NdsHeadroomGpuCounters gpu{};
+ };
+-constexpr size_t capacity=16384;
++// Host builds keep 16384 records; portable targets (see runner/port3ds/)
++// shrink it, because this ring only feeds the timing report.
++#ifndef NDS_HEADROOM_RING
++#define NDS_HEADROOM_RING 16384
++#endif
++constexpr size_t capacity=NDS_HEADROOM_RING;
+ std::array<Record,capacity> ring{};
+ std::array<Record,capacity> stalls{};
+ uint64_t fields=0,stall_count=0,stall_dropped=0,rounds=0,last_rounds=0;
+diff --git a/runner/src/hle_mkds_stream.cpp b/runner/src/hle_mkds_stream.cpp
+index 4fb4dc3..ee9e4c7 100644
+--- a/runner/src/hle_mkds_stream.cpp
++++ b/runner/src/hle_mkds_stream.cpp
+@@ -102,7 +102,7 @@ void decode() {
+     // The whole publication span and all possible 12-bit backreferences must
+     // be ordinary, stable RAM in this slice. Mirrors/TCM use physical windows;
+     // wrap/remap/device/diagnostic cases retain the original execution path.
+-    if (!range(g_cpu.R[1], std::max(1u, g_cpu.R[2]), input) ||
++    if (!range(g_cpu.R[1], std::max<uint32_t>(1u, g_cpu.R[2]), input) ||
+         output < 4096u || !range(output - 4096u, 4096u + maximum, dest)) {
+         fallback(); return;
+     }
+diff --git a/runner/src/hle_mph_submit.cpp b/runner/src/hle_mph_submit.cpp
+index 67d4142..762cf31 100644
+--- a/runner/src/hle_mph_submit.cpp
++++ b/runner/src/hle_mph_submit.cpp
+@@ -171,7 +171,7 @@ void submit() {
+         // One contiguous native DMA owns many retail chunk services. Bound
+         // very large buffers to a multiple of 118 below the 16-bit burst
+         // index wrap; this also keeps all DMA count fields representable.
+-        const uint32_t bytes = std::min(g_cpu.R[8], 472u * 128u);
++        const uint32_t bytes = std::min<uint32_t>(g_cpu.R[8], 472u * 128u);
+         if (!bytes) { completed(); return; }
+         const uint32_t last_bytes = ((bytes - 4u) % 472u) + 4u;
+         g_cpu.R[4] = 0x04400000u | (last_bytes >> 2u);
+diff --git a/runner/src/io.cpp b/runner/src/io.cpp
+index aa86b09..b034246 100644
+--- a/runner/src/io.cpp
++++ b/runner/src/io.cpp
+@@ -35,6 +35,25 @@ extern "C" void runtime_request_yield_poll(void);
+ // waking the hint's other consumers.
+ extern "C" void runtime_clear_fast_limit(void);
+ 
++// Single log stream. The 3DS port points this at its own log FILE* and never
++// redirects stderr: two FILE* over the same path keep independent positions, so
++// one overwrites the other inside the file and the order stops being the order
++// in which the lines were written (measured on 12/12: 1.890 "[save] flush
++// failed" lines landed after the end of the other writer's text).
++//
++// Null means "stderr", and it starts null on purpose: a `= stderr` initializer
++// would be a static constructor, and this build must not depend on the C++
++// init array having run before the first log line.
++std::FILE* g_nds_log = nullptr;
++
++std::FILE* nds_log_stream() {
++    return g_nds_log ? g_nds_log : stderr;
++}
++
++void nds_io_set_log_stream(std::FILE* stream) {
++    g_nds_log = stream;
++}
++
+ uint32_t g_nds_irq_pending_cache[2] = {0, 0};
+ 
+ namespace {
+@@ -230,6 +249,92 @@ void key1_decrypt_bytes(uint8_t* bytes) {
+     store_le32(bytes + 4u, block[1]);
+ }
+ 
++// --- cartridge ROM residency ---------------------------------------------
++// A host build keeps the whole cartridge resident: it is fast and the debug
++// surface can hand out a pointer to it. A console build cannot, because a
++// 128 MiB cartridge plus the runtime does not fit in the 3DS application
++// arena, so the image stays on the SD card and is streamed through a small
++// page cache. Both modes go through the accessors below, so every caller sees
++// the same cartridge.
++namespace {
++
++constexpr uint32_t kRomPageShift = 16;        // 64 KiB
++constexpr uint32_t kRomPageSize = 1u << kRomPageShift;
++constexpr uint32_t kRomPageCount = 32;        // 2 MiB of cache
++constexpr uint32_t kRomPatchBase = 0x4000u;   // secure area window
++constexpr uint32_t kRomPatchSize = 0x4000u;
++
++struct RomPage {
++    uint64_t tag_plus1 = 0;                   // 0 = empty
++    uint32_t stamp = 0;
++    uint8_t data[kRomPageSize];
++};
++
++RomPage g_rom_pages[kRomPageCount];
++uint32_t g_rom_page_stamp = 0;
++std::FILE* g_rom_file = nullptr;
++uint64_t g_rom_file_size = 0;
++uint64_t g_rom_page_hits = 0;
++uint64_t g_rom_page_misses = 0;
++// The only legitimate write to the image is the secure-area re-encryption
++// (card_reencrypt_secure_area_if_needed). The file is the user's dump and is
++// never modified on disk, so writes land in a 16 KiB override window.
++uint8_t g_rom_patch[kRomPatchSize];
++uint32_t g_rom_patch_dirty_lo = kRomPatchSize;   // empty when lo >= hi
++uint32_t g_rom_patch_dirty_hi = 0;
++
++bool rom_file_read(uint64_t offset, uint8_t* destination, size_t length) {
++    if (!g_rom_file || offset + length > g_rom_file_size) return false;
++    if (std::fseek(g_rom_file, static_cast<long>(offset), SEEK_SET) != 0)
++        return false;
++    return std::fread(destination, 1, length, g_rom_file) == length;
++}
++
++void rom_apply_patch(uint64_t base, uint8_t* data, size_t length) {
++    if (g_rom_patch_dirty_lo >= g_rom_patch_dirty_hi) return;
++    const uint64_t patch_lo = uint64_t{kRomPatchBase} + g_rom_patch_dirty_lo;
++    const uint64_t patch_hi = uint64_t{kRomPatchBase} + g_rom_patch_dirty_hi;
++    const uint64_t lo = std::max<uint64_t>(base, patch_lo);
++    const uint64_t hi = std::min<uint64_t>(base + length, patch_hi);
++    if (lo >= hi) return;
++    std::memcpy(data + (lo - base),
++                g_rom_patch + (lo - kRomPatchBase), size_t(hi - lo));
++}
++
++const uint8_t* rom_page(uint64_t page_index) {
++    RomPage& page = g_rom_pages[page_index % kRomPageCount];
++    if (page.tag_plus1 == page_index + 1u) {
++        ++g_rom_page_hits;
++        page.stamp = ++g_rom_page_stamp;
++        return page.data;
++    }
++    ++g_rom_page_misses;
++    const uint64_t offset = page_index << kRomPageShift;
++    const size_t length = size_t(std::min<uint64_t>(kRomPageSize,
++                                                   g_rom_file_size - offset));
++    if (!rom_file_read(offset, page.data, length)) return nullptr;
++    rom_apply_patch(offset, page.data, length);
++    page.tag_plus1 = page_index + 1u;
++    page.stamp = ++g_rom_page_stamp;
++    return page.data;
++}
++
++// A write can only land in the patch window, so a page filled before that
++// write still holds the unpatched bytes. Drop every cached page the write
++// overlaps: the next read re-fills it from the file and re-applies the patch.
++void rom_invalidate_write(uint64_t offset, size_t length) {
++    if (!length) return;
++    const uint64_t first = offset >> kRomPageShift;
++    const uint64_t last = (offset + length - 1u) >> kRomPageShift;
++    for (uint64_t index = first; index <= last; ++index) {
++        RomPage& page = g_rom_pages[index % kRomPageCount];
++        if (page.tag_plus1 == index + 1u) page.tag_plus1 = 0;
++    }
++}
++
++}  // namespace
++
++
+ // Most .nds dumps store the secure area already decrypted: its first two
+ // words are the post-decryption marker while the remainder contains plaintext
+ // code. A physical card exposes that area in KEY1-encrypted form and the ARM7
+@@ -238,28 +343,38 @@ void key1_decrypt_bytes(uint8_t* bytes) {
+ void card_reencrypt_secure_area_if_needed() {
+     constexpr uint32_t kMarker = 0xE7FFDEFFu;
+     constexpr uint32_t kSecureSize = 0x800u;
+-    if (!g_key1_available || g_card_rom.size() < 0x24u) return;
++    if (!g_key1_available || card_rom_size() < 0x24u) return;
+ 
+-    const uint32_t arm9_rom_offset = load_le32(g_card_rom.data() + 0x20u);
++    uint32_t arm9_rom_offset = 0;
++    uint32_t marker = 0;
++    if (!card_rom_le32(0x20u, &arm9_rom_offset)) return;
+     if (arm9_rom_offset < 0x4000u || arm9_rom_offset >= 0x8000u ||
+-        uint64_t{arm9_rom_offset} + kSecureSize > g_card_rom.size() ||
+-        load_le32(g_card_rom.data() + arm9_rom_offset) != kMarker ||
+-        load_le32(g_card_rom.data() + arm9_rom_offset + 0x10u) == kMarker)
++        uint64_t{arm9_rom_offset} + kSecureSize > card_rom_size() ||
++        !card_rom_le32(arm9_rom_offset, &marker) || marker != kMarker)
++        return;
++    uint32_t already_encrypted = 0;
++    if (!card_rom_le32(arm9_rom_offset + 0x10u, &already_encrypted) ||
++        already_encrypted == kMarker)
+         return;
+ 
+-    uint8_t* secure = g_card_rom.data() + arm9_rom_offset;
++    uint32_t game_code = 0;
++    if (!card_rom_le32(0x0Cu, &game_code)) return;
++
++    uint8_t secure[kSecureSize];
++    if (!card_rom_read(arm9_rom_offset, secure, sizeof(secure))) return;
++
+     static constexpr uint8_t kSecureMagic[8] = {
+         'e', 'n', 'c', 'r', 'y', 'O', 'b', 'j'
+     };
+     std::memcpy(secure, kSecureMagic, sizeof(kSecureMagic));
+ 
+-    const uint32_t game_code = load_le32(g_card_rom.data() + 0x0Cu);
+     key1_init(game_code, 3u);
+     for (uint32_t pos = 0; pos < kSecureSize; pos += 8u)
+         key1_encrypt_bytes(secure + pos);
+ 
+     key1_init(game_code, 2u);
+     key1_encrypt_bytes(secure);
++    card_rom_write(arm9_rom_offset, secure, sizeof(secure));
+ }
+ 
+ void key1_decode_command(const uint8_t encrypted[8], uint8_t decoded[8]) {
+@@ -270,11 +385,12 @@ void key1_decode_command(const uint8_t encrypted[8], uint8_t decoded[8]) {
+ }
+ 
+ void card_copy_rom(uint32_t address, uint32_t length, uint32_t destination) {
+-    if (address >= g_card_rom.size() || destination >= g_card_response.size()) return;
+-    const size_t available = std::min<size_t>(length, g_card_rom.size() - address);
++    const uint64_t rom_size = card_rom_size();
++    if (address >= rom_size || destination >= g_card_response.size()) return;
++    const size_t available = size_t(std::min<uint64_t>(length, rom_size - address));
+     const size_t room = g_card_response.size() - destination;
+-    std::memcpy(g_card_response.data() + destination,
+-                g_card_rom.data() + address, std::min(available, room));
++    card_rom_read(address, g_card_response.data() + destination,
++                  std::min(available, room));
+ }
+ 
+ void card_fill_chip_id() {
+@@ -284,7 +400,7 @@ void card_fill_chip_id() {
+ 
+ void card_prepare_response() {
+     g_card_response.assign(g_card_transfer_len, 0);
+-    if (g_card_rom.empty()) {
++    if (!card_rom_present()) {
+         std::fill(g_card_response.begin(), g_card_response.end(), 0xFFu);
+         return;
+     }
+@@ -296,14 +412,16 @@ void card_prepare_response() {
+                 break;
+             case 0x00:
+                 for (uint32_t pos = 0; pos < g_card_transfer_len; pos += 0x1000u)
+-                    card_copy_rom(0, std::min(0x1000u, g_card_transfer_len - pos), pos);
++                    card_copy_rom(0, std::min<uint32_t>(0x1000u, g_card_transfer_len - pos), pos);
+                 break;
+             case 0x90:
+                 card_fill_chip_id();
+                 break;
+             case 0x3C:
+-                if (g_key1_available && g_card_rom.size() >= 0x10u) {
+-                    key1_init(load_le32(g_card_rom.data() + 0x0Cu), 2u);
++                if (g_key1_available && card_rom_size() >= 0x10u) {
++                    uint32_t game_code = 0;
++                    if (card_rom_le32(0x0Cu, &game_code))
++                        key1_init(game_code, 2u);
+                     g_card_mode = CardCommandMode::Key1;
+                 }
+                 break;
+@@ -325,7 +443,7 @@ void card_prepare_response() {
+                 break;
+             case 0x20:
+                 card_copy_rom((decoded[2] & 0xF0u) << 8u,
+-                              std::min(0x1000u, g_card_transfer_len), 0);
++                              std::min<uint32_t>(0x1000u, g_card_transfer_len), 0);
+                 break;
+             case 0xA0:
+                 g_card_mode = CardCommandMode::Normal;
+@@ -338,9 +456,9 @@ void card_prepare_response() {
+ 
+     if (g_card_command[0] == 0xB8u) {
+         card_fill_chip_id();
+-    } else if (g_card_command[0] == 0xB7u && !g_card_rom.empty()) {
++    } else if (g_card_command[0] == 0xB7u && card_rom_present()) {
+         uint32_t address = load_be32(g_card_command + 1u);
+-        address &= static_cast<uint32_t>(g_card_rom.size() - 1u);
++        address &= static_cast<uint32_t>(card_rom_size() - 1u);
+         if (address < 0x8000u) address = 0x8000u + (address & 0x1FFu);
+         card_copy_rom(address, g_card_transfer_len, 0);
+     }
+@@ -570,7 +688,15 @@ NdsIrqTraceEntry g_irq_trace[2][kIrqTraceSize] = {};
+ // A firmware frame can retire well over 100K instructions on ARM7. Keep a
+ // complete frame so an event-aligned failure can always be traced back to its
+ // first producing instruction without arm-then-capture or repeated stepping.
+-constexpr uint32_t kInsnTraceSize = 262144;
++// Portable targets (see runner/port3ds/) size this ring down: a console has no
++// room for 48 MiB of trace that only a debugger session reads. The default is
++// unchanged, so host builds keep the full-frame ring.
++#ifndef NDS_INSN_TRACE_SIZE
++#define NDS_INSN_TRACE_SIZE 262144
++#endif
++constexpr uint32_t kInsnTraceSize = NDS_INSN_TRACE_SIZE;
++static_assert(kInsnTraceSize > 0u && (kInsnTraceSize & (kInsnTraceSize - 1u)) == 0u,
++              "NDS_INSN_TRACE_SIZE must be a power of two");
+ NdsInsnTraceEntry g_insn_trace[2][kInsnTraceSize] = {};
+ constexpr uint32_t kFifoTraceSize = 64;
+ NdsFifoTraceEntry g_fifo_trace[2][kFifoTraceSize] = {};
+@@ -660,6 +786,73 @@ inline void brk_check() {
+ 
+ }  // namespace
+ 
++// Cartridge accessors: defined here, outside the internal namespace, because
++// io.h exposes them to the platform layer (the console entry point streams
++// the cartridge instead of holding it resident).
++bool card_rom_present() {
++    return !g_card_rom.empty() || g_rom_file != nullptr;
++}
++
++uint64_t card_rom_size() {
++    return g_card_rom.empty() ? g_rom_file_size
++                              : static_cast<uint64_t>(g_card_rom.size());
++}
++
++bool card_rom_read(uint64_t offset, uint8_t* destination, size_t length) {
++    if (!destination || !length) return length == 0;
++    if (offset + length > card_rom_size()) return false;
++    if (!g_card_rom.empty()) {
++        std::memcpy(destination, g_card_rom.data() + offset, length);
++        return true;
++    }
++    while (length) {
++        const uint64_t page_index = offset >> kRomPageShift;
++        const uint32_t page_offset = uint32_t(offset & (kRomPageSize - 1u));
++        const size_t chunk = size_t(std::min<uint64_t>(
++            kRomPageSize - page_offset, length));
++        const uint8_t* page = rom_page(page_index);
++        if (!page) return false;
++        std::memcpy(destination, page + page_offset, chunk);
++        destination += chunk;
++        offset += chunk;
++        length -= chunk;
++    }
++    return true;
++}
++
++bool card_rom_write(uint64_t offset, const uint8_t* source, size_t length) {
++    if (!source || offset + length > card_rom_size()) return false;
++    if (!g_card_rom.empty()) {
++        std::memcpy(g_card_rom.data() + offset, source, length);
++        return true;
++    }
++    if (offset < kRomPatchBase ||
++        offset + length > uint64_t{kRomPatchBase} + kRomPatchSize)
++        return false;
++    const uint32_t lo = uint32_t(offset - kRomPatchBase);
++    std::memcpy(g_rom_patch + lo, source, length);
++    if (lo < g_rom_patch_dirty_lo) g_rom_patch_dirty_lo = lo;
++    if (lo + length > g_rom_patch_dirty_hi) g_rom_patch_dirty_hi = lo + uint32_t(length);
++    rom_invalidate_write(offset, length);
++    return true;
++}
++
++bool card_rom_le32(uint64_t offset, uint32_t* out) {
++    uint8_t bytes[4];
++    if (!out || !card_rom_read(offset, bytes, sizeof(bytes))) return false;
++    *out = load_le32(bytes);
++    return true;
++}
++
++bool card_rom_resident_image(const uint8_t** data, uint32_t* size) {
++    if (!data || !size || g_card_rom.empty() ||
++        g_card_rom.size() > UINT32_MAX)
++        return false;
++    *data = g_card_rom.data();
++    *size = static_cast<uint32_t>(g_card_rom.size());
++    return true;
++}
++
+ // Retired-insn ordinals + per-insn slow-path gate (see io.h). Defined at
+ // global scope — extern "C" symbols the generated banks bump directly.
+ // Armed at startup because g_runtime_deep_trace defaults on;
+@@ -1861,10 +2054,11 @@ bool nds_io_offline_card_idle() {
+     return !(g_romctrl&0x80000000u)&&!(g_auxspicnt&0x80u)&&!g_auxspi_hold;
+ }
+ bool nds_io_asset_cartridge(const uint8_t** bytes,uint32_t* size,bool require_idle) {
+-    if(!bytes||!size||g_card_rom.empty()||g_card_rom.size()>UINT32_MAX||
++    // A paged (console) cartridge has no single resident image to hand out.
++    if(!bytes||!size||!card_rom_resident_image(bytes,size)||
+        g_card_mode!=CardCommandMode::Normal||(require_idle&&
+        (!nds_io_offline_card_idle()||g_card_deadline!=UINT64_MAX)))return false;
+-    *bytes=g_card_rom.data();*size=uint32_t(g_card_rom.size());return true;
++    return true;
+ }
+ bool nds_io_offline_card_spi(const uint8_t* tx,uint8_t* rx,uint32_t size,uint64_t now) {
+     if(!tx||!size||size>0x800004u||!nds_io_offline_card_idle())return false;
+@@ -2197,7 +2391,7 @@ bool nds_io_flush_firmware_save() {
+     if (!g_fw_dirty || g_fw_save_path.empty()) return true;
+     if (g_fw_persistence_detached) {
+         if (!g_fw_detached_warning_emitted) {
+-            std::fprintf(stderr,
++            std::fprintf(nds_log_stream(),
+                          "[firmware] historical savestate session is detached; "
+                          "canonical firmware was not replaced\n");
+             g_fw_detached_warning_emitted = true;
+@@ -2207,12 +2401,12 @@ bool nds_io_flush_firmware_save() {
+     std::string error;
+     if (!nds_battery_save_write_atomic(
+             g_fw_save_path, g_fw_persisted.data(), g_fw_persisted.size(), &error)) {
+-        std::fprintf(stderr, "[firmware] could not persist %s: %s\n",
++        std::fprintf(nds_log_stream(), "[firmware] could not persist %s: %s\n",
+                      g_fw_save_path.c_str(), error.c_str());
+         return false;
+     }
+     g_fw_dirty = false;
+-    std::fprintf(stderr, "[firmware] persisted %zu bytes to %s\n",
++    std::fprintf(nds_log_stream(), "[firmware] persisted %zu bytes to %s\n",
+                  g_fw.size(), g_fw_save_path.c_str());
+     return true;
+ }
+@@ -2237,29 +2431,81 @@ bool nds_io_mod_firmware_write(uint32_t offset,const uint8_t* data,uint32_t size
+ }
+ 
+ bool nds_io_mod_cartridge_read(uint32_t offset, uint8_t* out, uint32_t size) {
+-    if(!out||offset>g_card_rom.size()||size>g_card_rom.size()-offset)return false;
+-    std::memcpy(out,g_card_rom.data()+offset,size);return true;
++    if(!out)return false;
++    return card_rom_read(offset,out,size);
+ }
+ bool nds_io_mod_cartridge_write(uint32_t offset,const uint8_t* data,uint32_t size) {
+-    if(!data||offset>g_card_rom.size()||size>g_card_rom.size()-offset)return false;
+-    std::memcpy(g_card_rom.data()+offset,data,size);return true;
++    if(!data)return false;
++    // A paged (console) cartridge accepts writes only inside the secure-area
++    // override window; cartridge mods are a host feature.
++    return card_rom_write(offset,data,size);
+ }
+ 
+ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+                            const uint8_t* arm7_bios, uint32_t bios_size) {
++    if (!rom || rom_size < 0x200u) {
++        g_card_rom.clear();
++        g_key1_available = false;
++        return false;
++    }
++    g_card_rom.assign(rom, rom + rom_size);
++    return nds_io_cartridge_install(arm7_bios, bios_size);
++}
++
++uint8_t* nds_io_cartridge_rom_staging(uint32_t rom_size) {
++    // A console build cannot afford two copies of a 128 MiB cartridge: the
++    // platform layer takes this buffer, streams the image in, and then calls
++    // nds_io_cartridge_install(). Host callers keep using
++    // nds_io_load_cartridge(), which is the same two steps in one call.
++    g_card_rom.assign(static_cast<size_t>(rom_size), 0u);
++    return g_card_rom.empty() ? nullptr : g_card_rom.data();
++}
++
++bool nds_io_cartridge_rom_map_file(const char* path, uint32_t rom_size) {
++    if (!path || !*path || rom_size < 0x200u) return false;
++    std::FILE* file = std::fopen(path, "rb");
++    if (!file) return false;
++    if (std::fseek(file, 0, SEEK_END) != 0) { std::fclose(file); return false; }
++    const long size = std::ftell(file);
++    if (size <= 0 || static_cast<uint32_t>(size) != rom_size) {
++        std::fclose(file);
++        return false;
++    }
++    if (g_rom_file) std::fclose(g_rom_file);
++    g_rom_file = file;
++    g_rom_file_size = static_cast<uint64_t>(rom_size);
++    g_card_rom.clear();
++    g_card_rom.shrink_to_fit();
++    g_rom_patch_dirty_lo = kRomPatchSize;
++    g_rom_patch_dirty_hi = 0;
++    g_rom_page_hits = 0;
++    g_rom_page_misses = 0;
++    for (RomPage& page : g_rom_pages) page.tag_plus1 = 0;
++    return true;
++}
++
++bool nds_io_cartridge_rom_page_stats(uint64_t* hits, uint64_t* misses) {
++    if (hits) *hits = g_rom_page_hits;
++    if (misses) *misses = g_rom_page_misses;
++    return true;
++}
++
++bool nds_io_cartridge_install(const uint8_t* arm7_bios, uint32_t bios_size) {
+     constexpr uint32_t kKeyOffset = 0x30u;
+     constexpr uint32_t kKeyBytes = 0x412u * 4u;
+-    if (!rom || rom_size < 0x200u || !arm7_bios ||
++    const uint64_t rom_size = card_rom_size();
++    if (rom_size < 0x200u || !arm7_bios ||
+         bios_size < kKeyOffset + kKeyBytes) {
+         g_card_rom.clear();
+         g_key1_available = false;
+         return false;
+     }
+ 
+-    g_card_rom.assign(rom, rom + rom_size);
+     // 'I'-prefixed game codes ship an infrared transceiver in front of the
+     // backup chip (melonDS NDSCart.cpp:1692-1699 -> CartRetailIR).
+-    g_cart_has_ir = rom[0x0Cu] == 'I';
++    uint8_t game_code[4] = {};
++    card_rom_read(0x0Cu, game_code, sizeof(game_code));
++    g_cart_has_ir = game_code[0] == 'I';
+     g_cart_ir_cmd = 0;
+     for (uint32_t i = 0; i < 0x412u; ++i)
+         g_key1_base[i] = load_le32(arm7_bios + kKeyOffset + i * 4u);
+@@ -2270,7 +2516,8 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+     g_card_response.clear();
+     std::memset(g_card_command, 0, sizeof(g_card_command));
+ 
+-    const uint32_t megabytes = std::max(1u, rom_size >> 20u);
++    const uint32_t megabytes =
++        std::max<uint32_t>(1u, static_cast<uint32_t>(rom_size >> 20u));
+     g_card_chip_id = 0x000000C2u | ((megabytes - 1u) << 8u);
+ 
+     // Blank backup memory is 0xFF. Interactive play loads an exact-size
+@@ -2286,19 +2533,19 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+                     g_cart_save_path, g_cart_backup.sram.data(),
+                     g_cart_backup.sram.size(), &error)) {
+                 case NdsBatterySaveLoadResult::Loaded:
+-                    std::fprintf(stderr,
++                    std::fprintf(nds_log_stream(),
+                                  "[save] loaded %zu bytes from %s\n",
+                                  g_cart_backup.sram.size(),
+                                  g_cart_save_path.c_str());
+                     break;
+                 case NdsBatterySaveLoadResult::Missing:
+-                    std::fprintf(stderr,
++                    std::fprintf(nds_log_stream(),
+                                  "[save] new cartridge save: %s\n",
+                                  g_cart_save_path.c_str());
+                     break;
+                 case NdsBatterySaveLoadResult::InvalidSize:
+                 case NdsBatterySaveLoadResult::Error:
+-                    std::fprintf(stderr,
++                    std::fprintf(nds_log_stream(),
+                                  "[save] ignoring %s: %s\n",
+                                  g_cart_save_path.c_str(), error.c_str());
+                     break;
+@@ -2322,7 +2569,7 @@ bool nds_io_flush_cartridge_save() {
+         return true;
+     if (g_cart_persistence_detached) {
+         if (!g_cart_detached_warning_emitted) {
+-            std::fprintf(stderr,
++            std::fprintf(nds_log_stream(),
+                          "[save] historical savestate session is detached; "
+                          "canonical cartridge save was not replaced\n");
+             g_cart_detached_warning_emitted = true;
+@@ -2333,12 +2580,12 @@ bool nds_io_flush_cartridge_save() {
+     if (!nds_battery_save_write_atomic(
+             g_cart_save_path, g_cart_backup.sram.data(),
+             g_cart_backup.sram.size(), &error)) {
+-        std::fprintf(stderr, "[save] flush failed for %s: %s\n",
++        std::fprintf(nds_log_stream(), "[save] flush failed for %s: %s\n",
+                      g_cart_save_path.c_str(), error.c_str());
+         return false;
+     }
+     g_cart_backup.dirty = false;
+-    std::fprintf(stderr, "[save] wrote %zu bytes to %s\n",
++    std::fprintf(nds_log_stream(), "[save] wrote %zu bytes to %s\n",
+                  g_cart_backup.sram.size(), g_cart_save_path.c_str());
+     return true;
+ }
+@@ -2353,6 +2600,33 @@ bool nds_io_cartridge_save_snapshot(const uint8_t** data, uint32_t* size,
+     return true;
+ }
+ 
++// Loads an exact-size battery file back into the emulated cartridge. The boot
++// path does this once at install time; this entry point lets a port close the
++// loop after a session: the bytes it just flushed to disk go back into the
++// cartridge memory, and the caller compares both copies.
++bool nds_io_cartridge_save_load(const char* path) {
++    if (!path || g_cart_backup.sram.empty())
++        return false;
++    std::string error;
++    switch (nds_battery_save_load_exact(path, g_cart_backup.sram.data(),
++                                        g_cart_backup.sram.size(), &error)) {
++        case NdsBatterySaveLoadResult::Loaded:
++            g_cart_backup.dirty = false;
++            std::fprintf(nds_log_stream(), "[save] reloaded %zu bytes from %s\n",
++                         g_cart_backup.sram.size(), path);
++            return true;
++        case NdsBatterySaveLoadResult::Missing:
++            std::fprintf(nds_log_stream(), "[save] reload found no file at %s\n", path);
++            return false;
++        case NdsBatterySaveLoadResult::InvalidSize:
++        case NdsBatterySaveLoadResult::Error:
++            std::fprintf(nds_log_stream(), "[save] reload failed for %s: %s\n", path,
++                         error.c_str());
++            return false;
++    }
++    return false;
++}
++
+ void nds_set_touch(uint16_t x, uint16_t y, bool down) {
+     if (!down) {
+         g_tsc_x = 0x000u;
+@@ -2476,16 +2750,15 @@ bool nds_fifo_trace_get(int source_cpu, uint64_t count, NdsFifoTraceEntry* out)
+ void nds_card_debug_state(NdsCardDebugState* out) {
+     if (!out) return;
+     *out = {};
+-    out->present = g_card_rom.empty() ? 0u : 1u;
++    out->present = card_rom_present() ? 1u : 0u;
+     out->owner = static_cast<uint8_t>((g_exmemcnt[0] >> 11u) & 1u);
+     for (uint32_t i = 0; i < 8u; ++i)
+         out->command[i] = static_cast<uint8_t>(
+             io_mem_read(0x040001A8u + i, 1));
+-    if (g_card_rom.size() >= 0x10u)
+-        std::memcpy(out->game_code, g_card_rom.data() + 0x0Cu,
+-                    sizeof(out->game_code));
++    if (card_rom_size() >= 0x10u)
++        card_rom_read(0x0Cu, out->game_code, sizeof(out->game_code));
+     out->chip_id = g_card_chip_id;
+-    out->rom_size = static_cast<uint32_t>(g_card_rom.size());
++    out->rom_size = static_cast<uint32_t>(card_rom_size());
+     out->auxspicnt = g_auxspicnt;
+     out->romctrl = g_romctrl;
+     out->transfer_pos = g_card_transfer_pos;
+@@ -2796,18 +3069,21 @@ void nds_io_apply_direct_boot_latches() {
+ 
+ bool nds_cart_secure_area_plaintext(uint8_t* out) {
+     constexpr uint32_t kSecureSize = 0x800u;
+-    if (g_card_rom.size() < 0x24u || !g_key1_available) return false;
+-    const uint32_t arm9_rom_offset = load_le32(g_card_rom.data() + 0x20u);
++    if (card_rom_size() < 0x24u || !g_key1_available) return false;
++    uint32_t arm9_rom_offset = 0;
++    uint32_t game_code = 0;
++    if (!card_rom_le32(0x20u, &arm9_rom_offset) ||
++        !card_rom_le32(0x0Cu, &game_code))
++        return false;
+     if (arm9_rom_offset < 0x4000u || arm9_rom_offset >= 0x8000u ||
+-        uint64_t{arm9_rom_offset} + kSecureSize > g_card_rom.size())
++        uint64_t{arm9_rom_offset} + kSecureSize > card_rom_size())
+         return false;
+     // The stored image is always the card-side KEY1-encrypted form
+     // (card_reencrypt_secure_area_if_needed normalizes decrypted dumps at
+     // load), so this is the exact inverse of that normalization. The card
+     // protocol re-inits g_key1_schedule when it enters KEY1 mode, so
+     // clobbering it here is safe.
+-    std::memcpy(out, g_card_rom.data() + arm9_rom_offset, kSecureSize);
+-    const uint32_t game_code = load_le32(g_card_rom.data() + 0x0Cu);
++    if (!card_rom_read(arm9_rom_offset, out, kSecureSize)) return false;
+     key1_init(game_code, 2u);
+     key1_decrypt_bytes(out);
+     key1_init(game_code, 3u);
+@@ -2866,7 +3142,7 @@ void nds_clear_irq(int cpu, uint32_t bits) {
+ 
+ void nds_dump_irq() {
+     for (int c = 0; c < 2; ++c)
+-        std::fprintf(stderr, "  ARM%c IME=%u IE=0x%08X IF=0x%08X IPCSYNC.out=0x%04X\n",
++        std::fprintf(nds_log_stream(), "  ARM%c IME=%u IE=0x%08X IF=0x%08X IPCSYNC.out=0x%04X\n",
+                      c == 0 ? '9' : '7', g_ime[c], g_ie[c], g_if[c], g_ipcsync_out[c]);
+ }
+ 
+@@ -3786,7 +4062,7 @@ uint32_t nds_io_read(uint32_t addr, uint32_t width) {
+         default:
+             if (io_backed(addr)) return io_mem_read(addr, width) & m;
+             if (g_warned < 64) {
+-                std::fprintf(stderr, "[io] ARM%c read  0x%08X w%u (stub→0)\n",
++                std::fprintf(nds_log_stream(), "[io] ARM%c read  0x%08X w%u (stub→0)\n",
+                              cpu == 0 ? '9' : '7', addr, width);
+                 ++g_warned;
+             }
+@@ -4109,7 +4385,7 @@ void nds_io_write(uint32_t addr, uint32_t value, uint32_t width) {
+         default:
+             if (io_backed(addr)) { io_mem_write(addr, value, width); return; }
+             if (g_warned < 64) {
+-                std::fprintf(stderr, "[io] ARM%c write 0x%08X = 0x%X w%u (stub)\n",
++                std::fprintf(nds_log_stream(), "[io] ARM%c write 0x%08X = 0x%X w%u (stub)\n",
+                              cpu == 0 ? '9' : '7', addr, value, width);
+                 ++g_warned;
+             }
+diff --git a/runner/src/io.h b/runner/src/io.h
+index 9c6a4ac..b3faee5 100644
+--- a/runner/src/io.h
++++ b/runner/src/io.h
+@@ -7,10 +7,22 @@
+ 
+ #pragma once
+ 
++#include <cstddef>
+ #include <cstdint>
++#include <cstdio>
+ 
+ #include "cartridge_config.h"
+ 
++// Single writer of the engine log. Defaults to stderr; a port that keeps its
++// own log file points it at that FILE* so the whole session has exactly one
++// handle per file (see the note on g_nds_log in io.cpp).
++extern std::FILE* g_nds_log;
++// Always a usable stream: g_nds_log when a port installed one, stderr
++// otherwise. Every log line in the runner writes through this, never through
++// stderr directly.
++std::FILE* nds_log_stream();
++void nds_io_set_log_stream(std::FILE* stream);
++
+ // Guarded mod transactions address only the loaded cartridge, never its file.
+ bool nds_io_mod_cartridge_read(uint32_t offset, uint8_t* out, uint32_t size);
+ bool nds_io_mod_cartridge_write(uint32_t offset, const uint8_t* data, uint32_t size);
+@@ -397,6 +409,28 @@ uint32_t       nds_firmware_size();
+ // ARM7 BIOS at runtime. Neither input is compiled into native objects.
+ bool     nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+                                const uint8_t* arm7_bios, uint32_t bios_size);
++// Two-step form of the call above, for a platform layer that cannot hold two
++// copies of a large cartridge in memory: staging() resizes the resident ROM
++// image and returns it for streaming in place, install() runs the same
++// cartridge setup nds_io_load_cartridge() would have run.
++uint8_t* nds_io_cartridge_rom_staging(uint32_t rom_size);
++bool     nds_io_cartridge_install(const uint8_t* arm7_bios, uint32_t bios_size);
++// Paged form of the same two steps, for a target whose memory cannot hold the
++// cartridge at all (a 128 MiB ROM plus the runtime overflows the 3DS arena).
++// The image stays on disk and is streamed through a 2 MiB read cache; reads and
++// the few legitimate writes go through the same accessors the resident form
++// uses, so no caller sees a difference. install() follows as usual.
++bool     nds_io_cartridge_rom_map_file(const char* path, uint32_t rom_size);
++bool     nds_io_cartridge_rom_page_stats(uint64_t* hits, uint64_t* misses);
++// Cartridge accessors shared by both residency modes.
++bool     card_rom_present();
++uint64_t card_rom_size();
++bool     card_rom_read(uint64_t offset, uint8_t* destination, size_t length);
++bool     card_rom_write(uint64_t offset, const uint8_t* source, size_t length);
++bool     card_rom_le32(uint64_t offset, uint32_t* out);
++// Whole-image pointer, resident mode only: the offline asset service needs one
++// contiguous view and is a host feature.
++bool     card_rom_resident_image(const uint8_t** data, uint32_t* size);
+ void     nds_io_configure_cartridge_save(
+              const NdsCartridgeSaveConfig& config);
+ // Interactive play defaults to a battery-save file derived from the ROM.
+@@ -407,3 +441,8 @@ void     nds_io_set_cartridge_save_path(const char* path);
+ bool     nds_io_flush_cartridge_save();
+ bool     nds_io_cartridge_save_snapshot(const uint8_t** data, uint32_t* size,
+                                         bool* dirty);
++// Loads an exact-size battery file back into the emulated cartridge. The boot
++// path already does this once at install time; this is the same read offered
++// after a session so a port can prove the save it wrote on disk is byte
++// identical to what the cartridge memory holds.
++bool     nds_io_cartridge_save_load(const char* path);
+diff --git a/runner/src/main.cpp b/runner/src/main.cpp
+index 4a5f073..de5b538 100644
+--- a/runner/src/main.cpp
++++ b/runner/src/main.cpp
+@@ -2276,6 +2276,22 @@ int main(int argc, char** argv) {
+ 
+     // Full power-on init, reusable so the debug server can honour `reset`
+     // (the bisector compares fresh-from-reset at each event count).
++    // NDS_CART_ROM_PAGED exercises the console residency mode on the host:
++    // the cartridge stays in the file and every read goes through the page
++    // cache, so paging can be proven transparent by comparing guest counters.
++    const bool paged_cartridge = std::getenv("NDS_CART_ROM_PAGED") != nullptr;
++    auto load_cartridge = [&]() {
++        if (rom.empty()) return true;
++        if (paged_cartridge) {
++            if (!nds_io_cartridge_rom_map_file(
++                    rom_path.c_str(), static_cast<uint32_t>(rom.size())))
++                return false;
++            return nds_io_cartridge_install(a7.data(),
++                                            static_cast<uint32_t>(a7.size()));
++        }
++        return nds_io_load_cartridge(rom.data(), static_cast<uint32_t>(rom.size()),
++                                     a7.data(), static_cast<uint32_t>(a7.size()));
++    };
+     auto boot = [&]() {
+         // A debug reset may arrive after a threaded frame was started. Join
+         // the worker before GPU3D::Reset clears its render buffers, then
+@@ -2287,9 +2303,7 @@ int main(int argc, char** argv) {
+         cp15_reset();
+         nds_io_reset();
+         nds_io_reset_firmware(fw.data(), (uint32_t)fw.size());
+-        if (!rom.empty() && !nds_io_load_cartridge(
+-                rom.data(), static_cast<uint32_t>(rom.size()),
+-                a7.data(), static_cast<uint32_t>(a7.size()))) {
++        if (!load_cartridge()) {
+             std::fprintf(stderr, "refusing to boot: cartridge initialization failed\n");
+             std::exit(1);
+         }
+diff --git a/runner/src/native_3d.cpp b/runner/src/native_3d.cpp
+index c1d0a49..3642b12 100644
+--- a/runner/src/native_3d.cpp
++++ b/runner/src/native_3d.cpp
+@@ -339,7 +339,7 @@ void Service::Normal(uint32_t p) {
+             color[i] += (s.ambient[i] * s.light_color[light][i]) >> 5;
+         }
+     }
+-    for (unsigned i = 0; i < 3; ++i) s.color[i] = Color(std::clamp(color[i], 0, 31));
++    for (unsigned i = 0; i < 3; ++i) s.color[i] = Color(std::clamp<int32_t>(color[i], 0, 31));
+ }
+ 
+ void Service::SubmitPolygon(std::span<const Vertex> vertices) {
+diff --git a/runner/src/native_3d_raster.cpp b/runner/src/native_3d_raster.cpp
+index 23d1d5f..79981cc 100644
+--- a/runner/src/native_3d_raster.cpp
++++ b/runner/src/native_3d_raster.cpp
+@@ -65,7 +65,7 @@ void nds_native_3d_raster(const nds_native_3d::Frame& frame,
+         out.YTop = out.XTop = INT_MAX; out.YBottom = out.XBottom = INT_MIN;
+         uint32_t max_w = 0;
+         for (unsigned i = 0; i < p.count; ++i)
+-            max_w = std::max(max_w, static_cast<uint32_t>(std::max(0, frame.vertices[p.indices[i]].clip[3])));
++            max_w = std::max(max_w, static_cast<uint32_t>(std::max<int32_t>(0, frame.vertices[p.indices[i]].clip[3])));
+         // Keep the largest W in the 13..16-bit range, in whole nibbles.
+         // Small near-view polygons need the same precision as distant ones.
+         const int shift = max_w ? ((int(std::bit_width(max_w)) - 1) & ~3) - 12 : 0;
+@@ -83,7 +83,7 @@ void nds_native_3d_raster(const nds_native_3d::Frame& frame,
+         }
+         out.Type = out.YTop == out.YBottom ? 1 : 0;
+         out.Degenerate = out.Type != 0;
+-        out.SortKey = (uint32_t(std::clamp(out.YBottom, 0, 255)) << 8) | uint32_t(std::clamp(out.YTop, 0, 255));
++        out.SortKey = (uint32_t(std::clamp<int32_t>(out.YBottom, 0, 255)) << 8) | uint32_t(std::clamp<int32_t>(out.YTop, 0, 255));
+         g.RenderPolygonRAM[g.RenderNumPolygons++] = &out;
+     }
+     std::stable_sort(g.RenderPolygonRAM.begin(), g.RenderPolygonRAM.begin() + g.RenderNumPolygons,
+diff --git a/runner/src/runtime_arm.cpp b/runner/src/runtime_arm.cpp
+index 875fd9c..86651c9 100644
+--- a/runner/src/runtime_arm.cpp
++++ b/runner/src/runtime_arm.cpp
+@@ -272,7 +272,16 @@ void append_json_string(std::string& out, const char* text) {
+ }
+ #endif
+ 
+-constexpr uint32_t kDispatchCacheSize = 65536u;
++// Portable targets (see runner/port3ds/) size this cache down: 16 MiB of direct
++// mapped slots is a host luxury, and a tier3-only console build does not profit
++// from a large AOT dispatch cache. The default is unchanged.
++#ifndef NDS_DISPATCH_CACHE_SIZE
++#define NDS_DISPATCH_CACHE_SIZE 65536u
++#endif
++constexpr uint32_t kDispatchCacheSize = NDS_DISPATCH_CACHE_SIZE;
++static_assert(kDispatchCacheSize > 0u &&
++                  (kDispatchCacheSize & (kDispatchCacheSize - 1u)) == 0u,
++              "NDS_DISPATCH_CACHE_SIZE must be a power of two");
+ struct alignas(64) CachedStaticLookup {
+     uint32_t pc = 0u;
+     uint32_t page_addr[4]{};
+diff --git a/runner/src/spu.cpp b/runner/src/spu.cpp
+index 5569b3c..1842f18 100644
+--- a/runner/src/spu.cpp
++++ b/runner/src/spu.cpp
+@@ -176,11 +176,11 @@ struct Channel {
+             if (adpcm_byte & 2u) diff += step >> 1;
+             if (adpcm_byte & 4u) diff += step;
+             if (adpcm_byte & 8u)
+-                adpcm_value = std::max(-0x7FFF, adpcm_value - static_cast<int32_t>(diff));
++                adpcm_value = std::max<int32_t>(-0x7FFF, adpcm_value - static_cast<int32_t>(diff));
+             else
+-                adpcm_value = std::min(0x7FFF, adpcm_value + static_cast<int32_t>(diff));
++                adpcm_value = std::min<int32_t>(0x7FFF, adpcm_value + static_cast<int32_t>(diff));
+             adpcm_index += kAdpcmIndex[adpcm_byte & 7u];
+-            adpcm_index = std::clamp(adpcm_index, 0, 88);
++            adpcm_index = std::clamp<int32_t>(adpcm_index, 0, 88);
+             if (pos == static_cast<int32_t>(loop << 1)) {
+                 adpcm_loop_value = adpcm_value;
+                 adpcm_loop_index = adpcm_index;
+@@ -318,7 +318,12 @@ uint32_t g_output_count = 0;
+ 
+ // Large enough to bridge the longest interval between traversal observations
+ // while staying bounded if a diagnostic accidentally runs for hours.
+-constexpr uint32_t kDebugOutputFrames = 1048576;
++// Portable targets (see runner/port3ds/) size this ring down: it is a capture
++// buffer for audio diagnostics, not mixer state.
++#ifndef NDS_SPU_DEBUG_FRAMES
++#define NDS_SPU_DEBUG_FRAMES 1048576
++#endif
++constexpr uint32_t kDebugOutputFrames = NDS_SPU_DEBUG_FRAMES;
+ std::array<int16_t, kDebugOutputFrames * 2> g_debug_output{};
+ uint64_t g_debug_output_produced = 0;
+ std::atomic<uint64_t> g_presentation_epoch{0};
+@@ -354,9 +359,9 @@ void mix() {
+             g_channel[i].pan_output(sample, left, right);
+         }
+         if (g_capture[0].cnt & 0x80u)
+-            g_capture[0].run(std::clamp(left >> 8, -0x8000, 0x7FFF));
++            g_capture[0].run(std::clamp<int32_t>(left >> 8, -0x8000, 0x7FFF));
+         if (g_capture[1].cnt & 0x80u)
+-            g_capture[1].run(std::clamp(right >> 8, -0x8000, 0x7FFF));
++            g_capture[1].run(std::clamp<int32_t>(right >> 8, -0x8000, 0x7FFF));
+ 
+         switch (g_cnt & 0x0300u) {
+             case 0x0000: left_out = left; break;
+@@ -375,8 +380,8 @@ void mix() {
+     right_out = static_cast<int32_t>((static_cast<int64_t>(right_out) * g_master_volume) >> 7);
+     left_out = (left_out >> 8) + (static_cast<int32_t>(g_bias) << 6) - 0x8000;
+     right_out = (right_out >> 8) + (static_cast<int32_t>(g_bias) << 6) - 0x8000;
+-    left_out = std::clamp(left_out, -0x8000, 0x7FFF) & ~0x3F;
+-    right_out = std::clamp(right_out, -0x8000, 0x7FFF) & ~0x3F;
++    left_out = std::clamp<int32_t>(left_out, -0x8000, 0x7FFF) & ~0x3F;
++    right_out = std::clamp<int32_t>(right_out, -0x8000, 0x7FFF) & ~0x3F;
+     output_push(static_cast<int16_t>(left_out >> 1), static_cast<int16_t>(right_out >> 1));
+ }
+ 
+diff --git a/runner/src/title_patches.cpp b/runner/src/title_patches.cpp
+index d8406bb..dd23d34 100644
+--- a/runner/src/title_patches.cpp
++++ b/runner/src/title_patches.cpp
+@@ -184,7 +184,7 @@ bool materialize_mph_width(uint32_t width, uint32_t* words, uint32_t* shift) {
+         half_width = true;
+     }
+     words[0] = (kNativeAspect * width + 128u) / 256u;
+-    words[1] = 0xE2810000u | (std::min)(width - 255u, 255u);
++    words[1] = 0xE2810000u | (std::min<uint32_t>)(width - 255u, 255u);
+     words[2] = mov;
+     words[3] = kMphWideSites[3].native;
+     words[4] = kMphWideSites[4].native;

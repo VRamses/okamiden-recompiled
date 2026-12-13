@@ -1,0 +1,777 @@
+# Projeto de titulo ndsrecomp para Okamiden (USA).
+# Gerado por gerar-game-toml.py; o cartucho e a fonte de verdade dos bancos.
+
+[game]
+name = "Okamiden"
+id = "BOOE"
+region = "USA"
+rom = "Okamiden (USA).nds"
+rom_size = 134217728
+sha1 = "ddc0a844d39352978f3c5ffb419c57d4ad36705c"
+sha256 = "5a5be02eacde12d177035f23633dc10d8a664792bf88d0df4a242d0c0506148f"
+
+[build]
+
+[[build.banks]]
+name = "arm9_main"
+cpu = "arm9"
+role = "main"
+image = "arm9"
+priority = 10
+shards = 32
+entry_configs = ["entries/arm9_main.toml"]
+
+[[build.banks]]
+name = "arm7_main"
+cpu = "arm7"
+role = "main"
+image = "arm7"
+priority = 20
+shards = 4
+entry_configs = ["entries/arm7_main.toml"]
+
+[[build.banks]]
+name = "arm9_ov000"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:0"
+priority = 1000
+shards = 2
+entry_configs = ["entries/arm9_ov000.toml"]
+
+[[build.banks]]
+name = "arm9_ov001"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:1"
+priority = 1001
+shards = 2
+entry_configs = ["entries/arm9_ov001.toml"]
+
+[[build.banks]]
+name = "arm9_ov002"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:2"
+priority = 1002
+shards = 2
+entry_configs = ["entries/arm9_ov002.toml"]
+
+[[build.banks]]
+name = "arm9_ov003"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:3"
+priority = 1003
+shards = 2
+entry_configs = ["entries/arm9_ov003.toml"]
+
+[[build.banks]]
+name = "arm9_ov004"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:4"
+priority = 1004
+shards = 4
+entry_configs = ["entries/arm9_ov004.toml"]
+
+[[build.banks]]
+name = "arm9_ov005"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:5"
+priority = 1005
+shards = 2
+entry_configs = ["entries/arm9_ov005.toml"]
+
+[[build.banks]]
+name = "arm9_ov006"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:6"
+priority = 1006
+shards = 32
+entry_configs = ["entries/arm9_ov006.toml"]
+
+[[build.banks]]
+name = "arm9_ov007"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:7"
+priority = 1007
+shards = 2
+entry_configs = ["entries/arm9_ov007.toml"]
+
+[[build.banks]]
+name = "arm9_ov008"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:8"
+priority = 1008
+shards = 2
+entry_configs = ["entries/arm9_ov008.toml"]
+
+[[build.banks]]
+name = "arm9_ov009"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:9"
+priority = 1009
+shards = 2
+entry_configs = ["entries/arm9_ov009.toml"]
+
+[[build.banks]]
+name = "arm9_ov010"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:10"
+priority = 1010
+shards = 4
+entry_configs = ["entries/arm9_ov010.toml"]
+
+[[build.banks]]
+name = "arm9_ov011"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:11"
+priority = 1011
+shards = 4
+entry_configs = ["entries/arm9_ov011.toml"]
+
+[[build.banks]]
+name = "arm9_ov012"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:12"
+priority = 1012
+shards = 2
+entry_configs = ["entries/arm9_ov012.toml"]
+
+[[build.banks]]
+name = "arm9_ov013"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:13"
+priority = 1013
+shards = 2
+entry_configs = ["entries/arm9_ov013.toml"]
+
+[[build.banks]]
+name = "arm9_ov014"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:14"
+priority = 1014
+shards = 2
+entry_configs = ["entries/arm9_ov014.toml"]
+
+[[build.banks]]
+name = "arm9_ov015"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:15"
+priority = 1015
+shards = 4
+entry_configs = ["entries/arm9_ov015.toml"]
+
+[[build.banks]]
+name = "arm9_ov016"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:16"
+priority = 1016
+shards = 4
+entry_configs = ["entries/arm9_ov016.toml"]
+
+[[build.banks]]
+name = "arm9_ov017"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:17"
+priority = 1017
+shards = 4
+entry_configs = ["entries/arm9_ov017.toml"]
+
+[[build.banks]]
+name = "arm9_ov018"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:18"
+priority = 1018
+shards = 4
+entry_configs = ["entries/arm9_ov018.toml"]
+
+[[build.banks]]
+name = "arm9_ov019"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:19"
+priority = 1019
+shards = 4
+entry_configs = ["entries/arm9_ov019.toml"]
+
+[[build.banks]]
+name = "arm9_ov020"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:20"
+priority = 1020
+shards = 4
+entry_configs = ["entries/arm9_ov020.toml"]
+
+[[build.banks]]
+name = "arm9_ov021"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:21"
+priority = 1021
+shards = 4
+entry_configs = ["entries/arm9_ov021.toml"]
+
+[[build.banks]]
+name = "arm9_ov022"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:22"
+priority = 1022
+shards = 2
+entry_configs = ["entries/arm9_ov022.toml"]
+
+[[build.banks]]
+name = "arm9_ov023"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:23"
+priority = 1023
+shards = 2
+entry_configs = ["entries/arm9_ov023.toml"]
+
+[[build.banks]]
+name = "arm9_ov024"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:24"
+priority = 1024
+shards = 4
+entry_configs = ["entries/arm9_ov024.toml"]
+
+[[build.banks]]
+name = "arm9_ov025"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:25"
+priority = 1025
+shards = 4
+entry_configs = ["entries/arm9_ov025.toml"]
+
+[[build.banks]]
+name = "arm9_ov026"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:26"
+priority = 1026
+shards = 2
+entry_configs = ["entries/arm9_ov026.toml"]
+
+[[build.banks]]
+name = "arm9_ov027"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:27"
+priority = 1027
+shards = 4
+entry_configs = ["entries/arm9_ov027.toml"]
+
+[[build.banks]]
+name = "arm9_ov028"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:28"
+priority = 1028
+shards = 4
+entry_configs = ["entries/arm9_ov028.toml"]
+
+[[build.banks]]
+name = "arm9_ov029"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:29"
+priority = 1029
+shards = 2
+entry_configs = ["entries/arm9_ov029.toml"]
+
+[[build.banks]]
+name = "arm9_ov030"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:30"
+priority = 1030
+shards = 2
+entry_configs = ["entries/arm9_ov030.toml"]
+
+[[build.banks]]
+name = "arm9_ov031"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:31"
+priority = 1031
+shards = 4
+entry_configs = ["entries/arm9_ov031.toml"]
+
+[[build.banks]]
+name = "arm9_ov032"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:32"
+priority = 1032
+shards = 4
+entry_configs = ["entries/arm9_ov032.toml"]
+
+[[build.banks]]
+name = "arm9_ov033"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:33"
+priority = 1033
+shards = 4
+entry_configs = ["entries/arm9_ov033.toml"]
+
+[[build.banks]]
+name = "arm9_ov034"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:34"
+priority = 1034
+shards = 2
+entry_configs = ["entries/arm9_ov034.toml"]
+
+[[build.banks]]
+name = "arm9_ov035"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:35"
+priority = 1035
+shards = 4
+entry_configs = ["entries/arm9_ov035.toml"]
+
+[[build.banks]]
+name = "arm9_ov036"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:36"
+priority = 1036
+shards = 4
+entry_configs = ["entries/arm9_ov036.toml"]
+
+[[build.banks]]
+name = "arm9_ov037"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:37"
+priority = 1037
+shards = 4
+entry_configs = ["entries/arm9_ov037.toml"]
+
+[[build.banks]]
+name = "arm9_ov038"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:38"
+priority = 1038
+shards = 2
+entry_configs = ["entries/arm9_ov038.toml"]
+
+[[build.banks]]
+name = "arm9_ov039"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:39"
+priority = 1039
+shards = 4
+entry_configs = ["entries/arm9_ov039.toml"]
+
+[[build.banks]]
+name = "arm9_ov040"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:40"
+priority = 1040
+shards = 4
+entry_configs = ["entries/arm9_ov040.toml"]
+
+[[build.banks]]
+name = "arm9_ov041"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:41"
+priority = 1041
+shards = 4
+entry_configs = ["entries/arm9_ov041.toml"]
+
+[[build.banks]]
+name = "arm9_ov042"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:42"
+priority = 1042
+shards = 2
+entry_configs = ["entries/arm9_ov042.toml"]
+
+[[build.banks]]
+name = "arm9_ov043"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:43"
+priority = 1043
+shards = 2
+entry_configs = ["entries/arm9_ov043.toml"]
+
+[[build.banks]]
+name = "arm9_ov044"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:44"
+priority = 1044
+shards = 2
+entry_configs = ["entries/arm9_ov044.toml"]
+
+[[build.banks]]
+name = "arm9_ov045"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:45"
+priority = 1045
+shards = 2
+entry_configs = ["entries/arm9_ov045.toml"]
+
+[[build.banks]]
+name = "arm9_ov046"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:46"
+priority = 1046
+shards = 2
+entry_configs = ["entries/arm9_ov046.toml"]
+
+[[build.banks]]
+name = "arm9_ov047"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:47"
+priority = 1047
+shards = 2
+entry_configs = ["entries/arm9_ov047.toml"]
+
+[[build.banks]]
+name = "arm9_ov048"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:48"
+priority = 1048
+shards = 2
+entry_configs = ["entries/arm9_ov048.toml"]
+
+[[build.banks]]
+name = "arm9_ov049"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:49"
+priority = 1049
+shards = 2
+entry_configs = ["entries/arm9_ov049.toml"]
+
+[[build.banks]]
+name = "arm9_ov050"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:50"
+priority = 1050
+shards = 2
+entry_configs = ["entries/arm9_ov050.toml"]
+
+[[build.banks]]
+name = "arm9_ov051"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:51"
+priority = 1051
+shards = 2
+entry_configs = ["entries/arm9_ov051.toml"]
+
+[[build.banks]]
+name = "arm9_ov052"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:52"
+priority = 1052
+shards = 2
+entry_configs = ["entries/arm9_ov052.toml"]
+
+[[build.banks]]
+name = "arm9_ov053"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:53"
+priority = 1053
+shards = 2
+entry_configs = ["entries/arm9_ov053.toml"]
+
+[[build.banks]]
+name = "arm9_ov054"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:54"
+priority = 1054
+shards = 2
+entry_configs = ["entries/arm9_ov054.toml"]
+
+[[build.banks]]
+name = "arm9_ov055"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:55"
+priority = 1055
+shards = 2
+entry_configs = ["entries/arm9_ov055.toml"]
+
+[[build.banks]]
+name = "arm9_ov056"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:56"
+priority = 1056
+shards = 2
+entry_configs = ["entries/arm9_ov056.toml"]
+
+[[build.banks]]
+name = "arm9_ov057"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:57"
+priority = 1057
+shards = 2
+entry_configs = ["entries/arm9_ov057.toml"]
+
+[[build.banks]]
+name = "arm9_ov058"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:58"
+priority = 1058
+shards = 2
+entry_configs = ["entries/arm9_ov058.toml"]
+
+[[build.banks]]
+name = "arm9_ov059"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:59"
+priority = 1059
+shards = 2
+entry_configs = ["entries/arm9_ov059.toml"]
+
+[[build.banks]]
+name = "arm9_ov060"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:60"
+priority = 1060
+shards = 2
+entry_configs = ["entries/arm9_ov060.toml"]
+
+[[build.banks]]
+name = "arm9_ov061"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:61"
+priority = 1061
+shards = 2
+entry_configs = ["entries/arm9_ov061.toml"]
+
+[[build.banks]]
+name = "arm9_ov062"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:62"
+priority = 1062
+shards = 2
+entry_configs = ["entries/arm9_ov062.toml"]
+
+[[build.banks]]
+name = "arm9_ov063"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:63"
+priority = 1063
+shards = 2
+entry_configs = ["entries/arm9_ov063.toml"]
+
+[[build.banks]]
+name = "arm9_ov064"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:64"
+priority = 1064
+shards = 2
+entry_configs = ["entries/arm9_ov064.toml"]
+
+[[build.banks]]
+name = "arm9_ov065"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:65"
+priority = 1065
+shards = 2
+entry_configs = ["entries/arm9_ov065.toml"]
+
+[[build.banks]]
+name = "arm9_ov066"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:66"
+priority = 1066
+shards = 2
+entry_configs = ["entries/arm9_ov066.toml"]
+
+[[build.banks]]
+name = "arm9_ov067"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:67"
+priority = 1067
+shards = 2
+entry_configs = ["entries/arm9_ov067.toml"]
+
+[[build.banks]]
+name = "arm9_ov068"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:68"
+priority = 1068
+shards = 2
+entry_configs = ["entries/arm9_ov068.toml"]
+
+[[build.banks]]
+name = "arm9_ov069"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:69"
+priority = 1069
+shards = 2
+entry_configs = ["entries/arm9_ov069.toml"]
+
+[[build.banks]]
+name = "arm9_ov070"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:70"
+priority = 1070
+shards = 2
+entry_configs = ["entries/arm9_ov070.toml"]
+
+[[build.banks]]
+name = "arm9_ov071"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:71"
+priority = 1071
+shards = 2
+entry_configs = ["entries/arm9_ov071.toml"]
+
+[[build.banks]]
+name = "arm9_ov072"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:72"
+priority = 1072
+shards = 2
+entry_configs = ["entries/arm9_ov072.toml"]
+
+[[build.banks]]
+name = "arm9_ov073"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:73"
+priority = 1073
+shards = 2
+entry_configs = ["entries/arm9_ov073.toml"]
+
+[[build.banks]]
+name = "arm9_ov074"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:74"
+priority = 1074
+shards = 2
+entry_configs = ["entries/arm9_ov074.toml"]
+
+[[build.banks]]
+name = "arm9_ov075"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:75"
+priority = 1075
+shards = 2
+entry_configs = ["entries/arm9_ov075.toml"]
+
+[[build.banks]]
+name = "arm9_ov076"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:76"
+priority = 1076
+shards = 2
+entry_configs = ["entries/arm9_ov076.toml"]
+
+[[build.banks]]
+name = "arm9_ov077"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:77"
+priority = 1077
+shards = 2
+entry_configs = ["entries/arm9_ov077.toml"]
+
+[[build.banks]]
+name = "arm9_ov078"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:78"
+priority = 1078
+shards = 2
+entry_configs = ["entries/arm9_ov078.toml"]
+
+[[build.banks]]
+name = "arm9_ov079"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:79"
+priority = 1079
+shards = 2
+entry_configs = ["entries/arm9_ov079.toml"]
+
+[[build.banks]]
+name = "arm9_ov080"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:80"
+priority = 1080
+shards = 2
+entry_configs = ["entries/arm9_ov080.toml"]
+
+[[build.banks]]
+name = "arm9_ov081"
+cpu = "arm9"
+role = "overlay"
+image = "overlay:81"
+priority = 1081
+shards = 2
+entry_configs = ["entries/arm9_ov081.toml"]
+
+# Chip de save do Okamiden: EEPROM de 512 Kbit (65.536 B), e nao os 8 KB
+# que o runner assume sem esta tabela. Fonte: No-Intro DAT-o-MATIC, ticket
+# 4266, conferido em 11/12/2026; no Azahar a ida e volta gravou e releu
+# 65.536 bytes.
+[cartridge]
+save_type = "eeprom"
+save_size = 65536
