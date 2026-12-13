@@ -2725,3 +2725,157 @@ buraco de 252 linhas cujo custo esta medido em hits.
 
 **Artefatos:** `prova-tabela-completa.py` (sai 0 com o buraco conhecido classificado, sai 1
 se aparecer buraco novo) e `mede-buraco-chunk.py` (causa e custo em hits).
+
+## 34. O hot16 morria ao abrir: o teto de 64 MiB do loader, a dieta de memoria e a rodada que fechou a alavanca (medido)
+
+A secao 31 preregistrou a rodada com 16 fatias de banco ARM9 esperando share entre 4% e 10% e
+FPS entre 3,7 e 4,6. O primeiro binario desse build nem chegou a rodar o jogo: abriu, mostrou a
+tela de excecao do Luma e desligou o console em cerca de tres segundos. Esta secao conta o que o
+dump disse, a conta que ele revelou, a dieta que tirou o build do muro, e o que o console mediu de
+fato quando ele finalmente rodou os 1.560 quadros.
+
+### 34.1 O que o dump disse
+
+O dump ARM11 daquele boot nao era do nosso aplicativo. Decodificado, ele traz `processName =
+loader`, `titleId = 0`, `processor = 11`, `core = 1`, `type = 1` (falha ao buscar instrucao),
+`pc = 0x14001900`, `lr = 0x14001E94`, `sp = 0x0FFFFE08`, `cpsr = 0xA0000010` e `r6 = 0x0D921E00`,
+que e o identificador do nosso programa. Na pilha, os enderecos de retorno `0x140057EC` e
+`0x1400B240`. Todos esses enderecos estao entre `0x14000000` e `0x1400B240`, ou seja, dentro do
+codigo do proprio loader de homebrew do Luma, e nao do port. O app nao executou uma unica
+instrucao do jogo: quem abortou foi o loader, com o proprio codigo corrompido.
+
+### 34.2 A conta que explica, e que ninguem ve no tamanho do arquivo
+
+O loader do Luma carrega o `.3dsx` de uma vez, num mapeamento contiguo que comeca em `0x10000000`,
+e o codigo do proprio loader mora em `0x14000000`. O tamanho mapeado nao e o tamanho do arquivo:
+
+    Ldr_Get3dsxSize = round4k(code) + round4k(rodata) + round4k(data) + 0x1000
+
+O `.3dsx` nao carrega a `bss` (a memoria zerada nao vai para o arquivo), mas ela ocupa espaco no
+mapeamento. Logo o teto pratico e `0x14000000 - 0x10000000 = 0x04000000 = 67.108.864 B` de
+texto + dados + bss.
+
+| build | texto | dados | bss | imagem mapeada | veredito |
+|---|---|---|---|---|---|
+| build-5, 4 fatias | 13.371.116 | 124.420 | 25.989.428 | 39.484.964 | dentro do teto |
+| hot12, 12 fatias | 32.586.276 | 191.044 | 25.989.428 | 58.766.748 | dentro do teto |
+| hot16, 16 fatias | 41.192.388 | 220.244 | 25.989.476 | **67.402.108** | **293.244 B acima do teto** |
+| cheio, 33 fatias | 95.407.108 | 317.796 | 25.989.500 | 121.714.404 | 54,6 MB acima do teto |
+
+O hot16 antigo terminava em `0x1404797C`, e o mapeamento ia de `0x10000000` ate la. Isso cobre
+`0x14001900`, `0x140057EC` e `0x14001E94`: exatamente os enderecos do dump. O `0x1400B240` da
+pilha ficava fora do alcance, o que e coerente com um retorno empilhado antes do estrago.
+
+E o detalhe que fez o defeito passar despercebido: **o tamanho do arquivo nao mudou**. O `.3dsx`
+antigo tinha 41.882.620 B e o corrigido tambem tem 41.882.620 B, porque code, rodata e data nao
+mudaram. So a `bss`, que nao esta no arquivo, encolheu. Um binario identico em tamanho, que
+carrega e nao carrega dependendo de um numero que o arquivo nao mostra.
+
+### 34.3 A dieta: tres aneis de diagnostico que nenhum jogador precisa
+
+Os tres maiores blocos de `bss` do port sao aneis de rastreamento usados so por sessao de
+depuracao. Eles viraram tamanho configuravel, com a mesma magnitude padrao do host, e o build de
+console passou a usa-los pequenos:
+
+| define | antes | depois | custo por entrada | economia |
+|---|---|---|---|---|
+| `NDS_CARD_TRACE_SIZE` | 8.192 | 512 | 112 B | 860.160 B |
+| `NDS_GX_RUN_TRACE_SIZE` | 65.536 | 2.048 | 32 B | 2.031.616 B |
+| `NDS_INSN_TRACE_SIZE` | 4.096 | 256 | 96 B x 2 buffers | 737.280 B |
+
+Total: 3.629.056 B a menos. A imagem fechou em **63.773.052 B** (texto 41.192.388 + dados 220.244
++ bss 22.360.420), terminando em `0x13CD197C`, com **3.325.952 B de folga** antes do codigo do
+loader.
+
+O que **nao** foi cortado, de proposito: a tabela de cobertura (`kNdsPcHotSlots = 32.768
+entradas`). O build-5 medido usou 31.588 dessas entradas; cortar a tabela pela metade limitaria a
+cobertura a 16.384 e estragaria a comparacao de cobertura entre os builds, que e justamente o
+campo que separa "codigo rodou em AOT" de "codigo voltou para o interpretador".
+
+Junto com a dieta entrou uma trava no empacotador: `tools/pacote-3ds.py` agora le a saida de
+`arm-none-eabi-size`, calcula texto + dados + bss e **recusa empacotar acima de 67.108.864 B**,
+dizendo quanto falta cortar. O defeito nao pode mais voltar sem aviso.
+
+### 34.4 O que o console mediu
+
+Rodada completa, 1.560 quadros, saindo do mesmo save de partida nos dois builds
+(`b10a3f03d2c5f15f15275c5e26832ba682b35b3c`) e chegando ao mesmo save
+(`db4bd07bd6dc4953ef9f352e978b75911ad517ba`), com releitura do cartucho conferindo 0 bytes
+diferentes:
+
+| medido no console | build-5 (4 fatias) | build-6 (16 fatias, com a dieta) | variacao |
+|---|---|---|---|
+| quadros | 1.560 | 1.560 | igual |
+| segundos | 859,59 | **626,49** | **-233,10 s (-27,1%)** |
+| FPS | 1,81 | **2,49** | **+37,2%** |
+| instrucoes ARM9 (`insn9`) | 220.155.125 | 220.155.125 | igual |
+| `tier3_instrucoes9` | 112.917.493 | **29.256.975** | **-74,1%** |
+| `tier3_entradas9` | 3.810.931 | 1.783.182 | -53,2% |
+| `interpreted_share` ARM9 | 51,29% | **13,29%** | **-38,00 pontos** |
+| ns por instrucao ARM9 | 3.904,47 | 2.845,68 | -27,1% |
+| funcoes no registro AOT | 17.598 | 68.230 | 3,9x |
+| cobertura: enderecos | 31.588 | 20.102 | -36,4% |
+| cobertura: hits ARM9 | 7.227.260 | 2.441.873 | -66,2% |
+
+Controles que sustentam a atribuicao:
+
+1. **`insn9` identico nos dois builds.** O trajeto de jogo e o mesmo, instrucao por instrucao: a
+   emulacao e deterministica, entao a unica coisa que mudou foi onde cada instrucao executou.
+2. **Lado ARM7 bit a bit igual.** `tier3_entradas7 = 842.406` e `tier3_instrucoes7 = 21.448.217`
+   nos dois builds, porque o banco ARM7 nao foi tocado. Se a medida tivesse ruido de ambiente
+   (cartao lento, clock, throttling), esse campo teria se mexido.
+3. **Save de chegada igual**, com releitura conferindo zero bytes diferentes: o jogo foi
+   acelerado, nao alterado.
+
+Serie de checkpoints, que mostra onde o ganho aparece:
+
+| quadro | s build-5 | s build-6 | share build-5 | share build-6 |
+|---|---|---|---|---|
+| 120 | 48,73 | 46,45 | 10,37% | 7,04% |
+| 360 | 72,42 | 68,77 | 12,93% | 7,61% |
+| 600 | 131,87 | 122,11 | 15,11% | 5,41% |
+| 960 | 226,65 | 200,23 | 21,78% | 4,81% |
+| 1.200 | 533,52 | 384,72 | 45,43% | 8,47% |
+| 1.440 | 788,48 | 569,68 | 50,19% | 12,72% |
+| 1.560 | 859,59 | 626,49 | 51,29% | 13,29% |
+
+O build-6 ganha em todos os checkpoints, e o ganho relativo satura perto de 28% depois do quadro
+1.200: e ali que o build-5 gastava a maior parte do tempo no interpretador, e e ali que a fatia
+AOT rende.
+
+### 34.5 A previsao errou, e a conta do erro
+
+| | share ARM9 | FPS | segundos |
+|---|---|---|---|
+| preregistrado na secao 31 | 4,0% a 10% | 3,7 a 4,6 | cerca de 368 |
+| refinado na secao 29 | 4,70% | 4,24 | 368 |
+| **medido** | **13,29%** | **2,49** | **626,49** |
+
+A parte de instrucoes da previsao acertou: eu esperava tirar 77,2% das instrucoes do interpretador
+e sairam 74,1%. A parte de tempo errou feio, e a conta mostra por que. Foram 83.660.518 instrucoes
+que deixaram de passar pelo interpretador e 233,10 s economizados, ou seja **2,79 microssegundo
+por instrucao removida**, contra 3,90 microssegundo de custo medio por instrucao ARM9 no build-5.
+Tirar instrucao do interpretador economiza o custo do interpretador, nao o custo do emulador.
+
+Com o numero medido, o orcamento de um quadro de 401,6 ms (626,49 s / 1.560) fica assim:
+
+- 29.256.975 instrucoes ainda interpretadas: entre 82 s e 114 s no total, ou 13% a 18% do tempo;
+- **o resto, cerca de 82% a 87% do tempo, acontece fora do interpretador**: codigo AOT, lado ARM7,
+  GX (o 3D em software), SPU, leitura de cartucho e o encontro de 64 ciclos do escalonador.
+
+### 34.6 O que isso fecha, e qual e a proxima conta
+
+A alavanca de AOT do ARM9 esta **esgotada**. O que sobrou para ela e pouco: ligar as 32 fatias
+(que nao cabem no teto de 64 MiB, ver 34.2) levaria o share de 13,29% para a faixa de 1,5% a 4% e
+renderia no maximo cerca de 70 s, porque as instrucoes restantes ja sao poucas justamente onde o
+tempo e grande.
+
+A proxima alavanca nao esta em mais banco AOT: esta nos 82% a 87% do tempo que nao passa pelo
+tier3. A primeira medida a fazer, antes de propor qualquer mudanca, e a divisao desse tempo entre
+GX, SPU, ARM9 em AOT, ARM7 e custo fixo por quadro. Sem essa divisao, qualquer otimizacao seguinte
+e chute.
+
+**Artefatos desta secao:** `_sobe-hot16-leve.py` (apaga o `.3dsx` antigo, sobe o novo com o sha1
+no nome, deixa um unico arquivo na pasta), `colhe-hot12.py` (colhe e compara com o build-5,
+codigos de saida 0 a 4), a trava de orcamento em `tools/pacote-3ds.py`, e os arquivos da rodada em
+`build/hot16-result/` (`resumo.json`, `saida.txt`, `pc-quente.csv`).

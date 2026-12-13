@@ -40,14 +40,25 @@ quadros e um roteiro de teclas fixo:
 | build | quadro final | segundos | FPS | instruções ARM9 | delas no interpretador |
 |---|---|---|---|---|---|
 | build-5, 4 fatias de banco | 1.560 | 859,59 | 1,81 | 220.155.125 | 112.917.493 (51,29%) |
+| build-6, 16 fatias de banco | 1.560 | 626,49 | 2,49 | 220.155.125 | 29.256.975 (13,29%) |
 
-O build com 16 fatias (61.364 linhas de despacho, 31,70 MB de texto, `.3dsx` de
-41.882.620 B) foi gerado e enviado ao cartão, mas **ainda não foi medido no
-console**. Não há número de FPS dele aqui, e sem essa medição ele não é
-divulgado como melhoria.
+Os dois builds partem do mesmo save e chegam ao mesmo save (releitura do
+cartucho conferindo 0 bytes diferentes), com a mesma contagem total de
+instruções ARM9, então a diferença é só de tempo: 37,2% mais rápido e 38 pontos
+a menos do que passa pelo interpretador. Como controle, o lado ARM7 ficou bit a
+bit igual nos dois builds (`tier3_instrucoes7 = 21.448.217`), porque o banco
+ARM7 não foi tocado.
 
-O que já está provado sobre a seleção de 16 fatias: ela reproduz
-byte a byte a tabela de despacho que gerou esse `.3dsx` (`sha1
+Medido também, e é o que mais dói descobrir tarde: o `.3dsx` não leva a bss, mas
+o loader do homebrew mapeia a imagem inteira (texto + dados + bss) de uma vez em
+`0x10000000`, e o código do próprio loader mora em `0x14000000`. Imagem acima de
+64 MiB (`67.108.864 B`) invade o loader e o console aborta antes de rodar a
+primeira instrução do jogo, **sem que o tamanho do arquivo mude**, porque a bss
+não está no arquivo. O build-6 fecha em 63.773.052 B, com 3.325.952 B de folga,
+e `tools/pacote-3ds.py` agora recusa empacotar acima do teto.
+
+O que também está provado, sem depender do console: a seleção de 16 fatias
+reproduz byte a byte a tabela de despacho que gerou esse `.3dsx` (`sha1
 8f6b5836f019322f`, 61.364 linhas), pelo próprio `tools/banco-hot-arm9.py`
 rodando com um perfil colhido no console.
 
@@ -205,8 +216,8 @@ não promessas:
 
 - ROM, BIOS, firmware, save, `.nds`, `.cia`, `.3dsx`.
 - `generated/`: o código recompilado é derivado da ROM e não é distribuído.
-- Binário pronto: o build com 16 fatias ainda não foi medido no console, então
-  não existe release dele.
+- Binário pronto: o build medido não é distribuído aqui. Monte o seu a partir do
+  seu dump, com os passos acima.
 
 ## Licença
 

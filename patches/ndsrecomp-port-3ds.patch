@@ -709,6 +709,27 @@ index d33bc7d..65fc350 100644
      g_hd_frame_valid = false;
      g_hd_frame = {};
      for (auto& frame : g_adaptive_frame) frame.fill(0u);
+diff --git a/runner/src/gpu3d.cpp b/runner/src/gpu3d.cpp
+index dde72e1..85a2681 100644
+--- a/runner/src/gpu3d.cpp
++++ b/runner/src/gpu3d.cpp
+@@ -97,7 +97,15 @@ uint64_t g_texture_flat_gen = 0;
+ uint64_t g_texpal_flat_gen = 0;
+ 
+ // ~7 frames of scheduler rounds at the 64-cycle rendezvous grid.
+-constexpr uint32_t kGxRunTraceSize = 65536;
++// Portable targets (see runner/port3ds/) shrink this ring: the console image
++// has to stay under the 64 MiB the 3DS homebrew loader maps at 0x10000000, and
++// this trace is only ever read by a debugger session. Host default unchanged.
++#ifndef NDS_GX_RUN_TRACE_SIZE
++#define NDS_GX_RUN_TRACE_SIZE 65536
++#endif
++constexpr uint32_t kGxRunTraceSize = NDS_GX_RUN_TRACE_SIZE;
++static_assert(kGxRunTraceSize > 0u && (kGxRunTraceSize & (kGxRunTraceSize - 1u)) == 0u,
++              "NDS_GX_RUN_TRACE_SIZE must be a power of two");
+ NdsGxRunTraceEntry g_gx_run_trace[kGxRunTraceSize] = {};
+ uint64_t g_gx_run_trace_count = 0;
+ 
 diff --git a/runner/src/headroom.cpp b/runner/src/headroom.cpp
 index 9def5d1..26d0a14 100644
 --- a/runner/src/headroom.cpp
@@ -754,7 +775,7 @@ index 67d4142..762cf31 100644
          const uint32_t last_bytes = ((bytes - 4u) % 472u) + 4u;
          g_cpu.R[4] = 0x04400000u | (last_bytes >> 2u);
 diff --git a/runner/src/io.cpp b/runner/src/io.cpp
-index aa86b09..b034246 100644
+index aa86b09..e78c98a 100644
 --- a/runner/src/io.cpp
 +++ b/runner/src/io.cpp
 @@ -35,6 +35,25 @@ extern "C" void runtime_request_yield_poll(void);
@@ -1006,7 +1027,25 @@ index aa86b09..b034246 100644
  NdsInsnTraceEntry g_insn_trace[2][kInsnTraceSize] = {};
  constexpr uint32_t kFifoTraceSize = 64;
  NdsFifoTraceEntry g_fifo_trace[2][kFifoTraceSize] = {};
-@@ -660,6 +786,73 @@ inline void brk_check() {
+@@ -582,7 +708,16 @@ uint64_t g_dma_trace_count = 0;
+ 
+ // Large enough to retain two maximum-size (0x4000-byte) blocks including
+ // their causal ROMCTRL/command/completion markers.
+-constexpr uint32_t kCardTraceSize = 8192;
++// Portable targets (see runner/port3ds/) shrink this ring: on the console the
++// whole image has to stay under the 64 MiB the 3DS homebrew loader maps at
++// 0x10000000, and a card ring that only a debugger session reads is the first
++// thing to give up. The default is unchanged, so host builds keep 8192.
++#ifndef NDS_CARD_TRACE_SIZE
++#define NDS_CARD_TRACE_SIZE 8192
++#endif
++constexpr uint32_t kCardTraceSize = NDS_CARD_TRACE_SIZE;
++static_assert(kCardTraceSize > 0u && (kCardTraceSize & (kCardTraceSize - 1u)) == 0u,
++              "NDS_CARD_TRACE_SIZE must be a power of two");
+ NdsCardTraceEntry g_card_trace[kCardTraceSize] = {};
+ uint32_t g_card_trace_w = 0;
+ uint32_t g_card_trace_count = 0;
+@@ -660,6 +795,73 @@ inline void brk_check() {
  
  }  // namespace
  
@@ -1080,7 +1119,7 @@ index aa86b09..b034246 100644
  // Retired-insn ordinals + per-insn slow-path gate (see io.h). Defined at
  // global scope — extern "C" symbols the generated banks bump directly.
  // Armed at startup because g_runtime_deep_trace defaults on;
-@@ -1861,10 +2054,11 @@ bool nds_io_offline_card_idle() {
+@@ -1861,10 +2063,11 @@ bool nds_io_offline_card_idle() {
      return !(g_romctrl&0x80000000u)&&!(g_auxspicnt&0x80u)&&!g_auxspi_hold;
  }
  bool nds_io_asset_cartridge(const uint8_t** bytes,uint32_t* size,bool require_idle) {
@@ -1094,7 +1133,7 @@ index aa86b09..b034246 100644
  }
  bool nds_io_offline_card_spi(const uint8_t* tx,uint8_t* rx,uint32_t size,uint64_t now) {
      if(!tx||!size||size>0x800004u||!nds_io_offline_card_idle())return false;
-@@ -2197,7 +2391,7 @@ bool nds_io_flush_firmware_save() {
+@@ -2197,7 +2400,7 @@ bool nds_io_flush_firmware_save() {
      if (!g_fw_dirty || g_fw_save_path.empty()) return true;
      if (g_fw_persistence_detached) {
          if (!g_fw_detached_warning_emitted) {
@@ -1103,7 +1142,7 @@ index aa86b09..b034246 100644
                           "[firmware] historical savestate session is detached; "
                           "canonical firmware was not replaced\n");
              g_fw_detached_warning_emitted = true;
-@@ -2207,12 +2401,12 @@ bool nds_io_flush_firmware_save() {
+@@ -2207,12 +2410,12 @@ bool nds_io_flush_firmware_save() {
      std::string error;
      if (!nds_battery_save_write_atomic(
              g_fw_save_path, g_fw_persisted.data(), g_fw_persisted.size(), &error)) {
@@ -1118,7 +1157,7 @@ index aa86b09..b034246 100644
                   g_fw.size(), g_fw_save_path.c_str());
      return true;
  }
-@@ -2237,29 +2431,81 @@ bool nds_io_mod_firmware_write(uint32_t offset,const uint8_t* data,uint32_t size
+@@ -2237,29 +2440,81 @@ bool nds_io_mod_firmware_write(uint32_t offset,const uint8_t* data,uint32_t size
  }
  
  bool nds_io_mod_cartridge_read(uint32_t offset, uint8_t* out, uint32_t size) {
@@ -1207,7 +1246,7 @@ index aa86b09..b034246 100644
      g_cart_ir_cmd = 0;
      for (uint32_t i = 0; i < 0x412u; ++i)
          g_key1_base[i] = load_le32(arm7_bios + kKeyOffset + i * 4u);
-@@ -2270,7 +2516,8 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+@@ -2270,7 +2525,8 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
      g_card_response.clear();
      std::memset(g_card_command, 0, sizeof(g_card_command));
  
@@ -1217,7 +1256,7 @@ index aa86b09..b034246 100644
      g_card_chip_id = 0x000000C2u | ((megabytes - 1u) << 8u);
  
      // Blank backup memory is 0xFF. Interactive play loads an exact-size
-@@ -2286,19 +2533,19 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
+@@ -2286,19 +2542,19 @@ bool nds_io_load_cartridge(const uint8_t* rom, uint32_t rom_size,
                      g_cart_save_path, g_cart_backup.sram.data(),
                      g_cart_backup.sram.size(), &error)) {
                  case NdsBatterySaveLoadResult::Loaded:
@@ -1240,7 +1279,7 @@ index aa86b09..b034246 100644
                                   "[save] ignoring %s: %s\n",
                                   g_cart_save_path.c_str(), error.c_str());
                      break;
-@@ -2322,7 +2569,7 @@ bool nds_io_flush_cartridge_save() {
+@@ -2322,7 +2578,7 @@ bool nds_io_flush_cartridge_save() {
          return true;
      if (g_cart_persistence_detached) {
          if (!g_cart_detached_warning_emitted) {
@@ -1249,7 +1288,7 @@ index aa86b09..b034246 100644
                           "[save] historical savestate session is detached; "
                           "canonical cartridge save was not replaced\n");
              g_cart_detached_warning_emitted = true;
-@@ -2333,12 +2580,12 @@ bool nds_io_flush_cartridge_save() {
+@@ -2333,12 +2589,12 @@ bool nds_io_flush_cartridge_save() {
      if (!nds_battery_save_write_atomic(
              g_cart_save_path, g_cart_backup.sram.data(),
              g_cart_backup.sram.size(), &error)) {
@@ -1264,7 +1303,7 @@ index aa86b09..b034246 100644
                   g_cart_backup.sram.size(), g_cart_save_path.c_str());
      return true;
  }
-@@ -2353,6 +2600,33 @@ bool nds_io_cartridge_save_snapshot(const uint8_t** data, uint32_t* size,
+@@ -2353,6 +2609,33 @@ bool nds_io_cartridge_save_snapshot(const uint8_t** data, uint32_t* size,
      return true;
  }
  
@@ -1298,7 +1337,7 @@ index aa86b09..b034246 100644
  void nds_set_touch(uint16_t x, uint16_t y, bool down) {
      if (!down) {
          g_tsc_x = 0x000u;
-@@ -2476,16 +2750,15 @@ bool nds_fifo_trace_get(int source_cpu, uint64_t count, NdsFifoTraceEntry* out)
+@@ -2476,16 +2759,15 @@ bool nds_fifo_trace_get(int source_cpu, uint64_t count, NdsFifoTraceEntry* out)
  void nds_card_debug_state(NdsCardDebugState* out) {
      if (!out) return;
      *out = {};
@@ -1319,7 +1358,7 @@ index aa86b09..b034246 100644
      out->auxspicnt = g_auxspicnt;
      out->romctrl = g_romctrl;
      out->transfer_pos = g_card_transfer_pos;
-@@ -2796,18 +3069,21 @@ void nds_io_apply_direct_boot_latches() {
+@@ -2796,18 +3078,21 @@ void nds_io_apply_direct_boot_latches() {
  
  bool nds_cart_secure_area_plaintext(uint8_t* out) {
      constexpr uint32_t kSecureSize = 0x800u;
@@ -1346,7 +1385,7 @@ index aa86b09..b034246 100644
      key1_init(game_code, 2u);
      key1_decrypt_bytes(out);
      key1_init(game_code, 3u);
-@@ -2866,7 +3142,7 @@ void nds_clear_irq(int cpu, uint32_t bits) {
+@@ -2866,7 +3151,7 @@ void nds_clear_irq(int cpu, uint32_t bits) {
  
  void nds_dump_irq() {
      for (int c = 0; c < 2; ++c)
@@ -1355,7 +1394,7 @@ index aa86b09..b034246 100644
                       c == 0 ? '9' : '7', g_ime[c], g_ie[c], g_if[c], g_ipcsync_out[c]);
  }
  
-@@ -3786,7 +4062,7 @@ uint32_t nds_io_read(uint32_t addr, uint32_t width) {
+@@ -3786,7 +4071,7 @@ uint32_t nds_io_read(uint32_t addr, uint32_t width) {
          default:
              if (io_backed(addr)) return io_mem_read(addr, width) & m;
              if (g_warned < 64) {
@@ -1364,7 +1403,7 @@ index aa86b09..b034246 100644
                               cpu == 0 ? '9' : '7', addr, width);
                  ++g_warned;
              }
-@@ -4109,7 +4385,7 @@ void nds_io_write(uint32_t addr, uint32_t value, uint32_t width) {
+@@ -4109,7 +4394,7 @@ void nds_io_write(uint32_t addr, uint32_t value, uint32_t width) {
          default:
              if (io_backed(addr)) { io_mem_write(addr, value, width); return; }
              if (g_warned < 64) {

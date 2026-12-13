@@ -33,6 +33,15 @@ TITULO = "Okamiden (recompilado)"
 AUTOR = "ndsrecomp ARM11"
 VERSAO = "port 3DS, build local"
 
+# Teto pratico do carregador de homebrew. O .3dsx nao leva a bss no arquivo, mas
+# o loader do Luma mapeia a imagem inteira (texto + dados + bss) de uma vez, em
+# 0x10000000, e o codigo do proprio loader mora em 0x14000000. Imagem acima de
+# 64 MiB chega em 0x14000000, reescreve o loader e o console aborta com falha de
+# busca de instrucao antes de rodar a primeira instrucao do jogo: o arquivo
+# parece normal e o tamanho dele nem muda, porque a bss nao e gravada.
+LIMITE_LOADER = 0x04000000
+BASE_LOADER = 0x14000000
+
 
 def roda(cmd, rotulo):
     p = subprocess.run(cmd, capture_output=True, text=True)
@@ -205,6 +214,41 @@ SystemControlInfo:
     print("rsf: %s" % RSF)
 
 
+def confere_orcamento():
+    """Mede a imagem que o loader vai mapear e recusa empacotar acima do teto.
+
+    O numero que importa nao e o tamanho do .3dsx (que nao carrega a bss): e
+    texto + dados + bss, que vira o mapeamento unico em 0x10000000.
+    """
+    p = subprocess.run([SIZE, STRIPPED], capture_output=True, text=True)
+    if p.returncode != 0:
+        print("FALHOU size rc=%d" % p.returncode)
+        print((p.stdout or "")[:400])
+        return False
+    linhas = (p.stdout or "").strip().splitlines()
+    print("size: %s" % linhas[-1].replace("\t", " "))
+    try:
+        texto, dados, bss = (int(x) for x in linhas[-1].split()[:3])
+    except ValueError:
+        print("FALHOU: nao entendi a saida do arm-none-eabi-size")
+        return False
+    total = texto + dados + bss
+    fim = 0x10000000 + total
+    print("imagem mapeada pelo loader: %d B de %d B (%.1f%%)" %
+          (total, LIMITE_LOADER, 100.0 * total / LIMITE_LOADER))
+    print("  texto %d + dados %d + bss %d" % (texto, dados, bss))
+    print("  fim do mapeamento 0x%08X, codigo do loader em 0x%08X, folga %d B" %
+          (fim, BASE_LOADER, BASE_LOADER - fim))
+    if total > LIMITE_LOADER:
+        print("FALHOU: a imagem passa do teto do loader. No console o mapeamento")
+        print("  invade o codigo do loader e o app aborta na hora de abrir.")
+        print("  Corte aneis de diagnostico pelos defines NDS_INSN_TRACE_SIZE,")
+        print("  NDS_CARD_TRACE_SIZE e NDS_GX_RUN_TRACE_SIZE, ou use menos")
+        print("  fatias de banco ARM9.")
+        return False
+    return True
+
+
 def main():
     if not os.path.exists(ELF):
         print("falta o elf:", ELF)
@@ -216,7 +260,7 @@ def main():
     shutil.copyfile(ELF, STRIPPED)
     if not roda([STRIP, "--strip-unneeded", STRIPPED], "strip"):
         return 3
-    if not roda([SIZE, STRIPPED], "size"):
+    if not confere_orcamento():
         return 4
     if not roda([XTOOL, STRIPPED, TDSX, "--smdh=" + SMDH], "3dsxtool"):
         return 5

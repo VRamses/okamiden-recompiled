@@ -70,7 +70,7 @@ AOT_ARM9_HOT += [os.path.join(BUILD, "bancos-os-arm11", f + ".c.o")
 # membros que mudaram depois da montagem das .a
 REFRESH = [
     (LIBNDS, ["io.cpp.o", "direct_boot.cpp.o", "runtime_arm.cpp.o", "spu.cpp.o",
-              "headroom.cpp.o", "battery_save.cpp.o"]),
+              "headroom.cpp.o", "battery_save.cpp.o", "gpu3d.cpp.o"]),
     (LIBPORT, ["port_sha1.cpp.o", "port_platform_3ds_stubs.cpp.o"]),
 ]
 
